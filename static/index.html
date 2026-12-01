@@ -143,6 +143,15 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
   padding: 10px 16px; border-radius: 8px; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
 
 @media (max-width: 900px) {
+  body { overflow-x: hidden; }
+  header { flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+  header .name { font-size: 18px; }
+  header .sid { display: none; }
+  header .ghost { padding: 6px 10px; font-size: 14px; }
+  .actions { gap: 8px; }
+  .act { min-width: 0; flex: 1; padding: 12px 10px; }
+  .raise-box { order: 3; width: 100%; flex-wrap: wrap; }
+  .raise-box input[type=range] { flex: 1; width: auto; }
   #game { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; }
   .table-wrap { min-height: 420px; margin: 12px 4px; }
   .seat { width: 112px; } .seat .who { font-size: 13px; }
@@ -332,7 +341,7 @@ function cardEl(code, cls = "") {
   return d;
 }
 
-function seatSpot(i, n, rx = 44, ry = 41) {
+function seatSpot(i, n, rx = innerWidth < 600 ? 36 : 44, ry = 41) {
   const a = Math.PI / 2 + (i * 2 * Math.PI) / n; // seat 0 (you) at the bottom
   return { x: 50 + rx * Math.cos(a), y: 50 + ry * Math.sin(a) };
 }
