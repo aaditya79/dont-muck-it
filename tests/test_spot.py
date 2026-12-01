@@ -46,6 +46,7 @@ def test_drawing_dead_folds():
     row = s.con.execute("SELECT pot_bb, to_call_bb, pot_odds_pct, equity_pct FROM spot").fetchone()
     assert row == (20.0, 10.0, 33.3, 0.0)  # pot odds: 10 / (20 + 10)
     assert action(s, "call")["ev_bb"] == -10.0
+    assert action(s, "call")["equity_when_called"] == 0.0 and action(s, "fold")["equity_when_called"] is None
     assert s.best["move"] == "fold"
     assert s.grade("call").bb_lost == 10.0
 
@@ -90,6 +91,23 @@ def test_bluff_works_when_the_bot_folds():
     assert action(s, "raise", "all in")["ev_bb"] == pytest.approx(8.43, abs=0.6)
     assert s.best["move"] == "raise" and not s.is_best("check")
     assert s.grade("check").bb_lost == pytest.approx(9.78, abs=0.1)
+
+
+def test_equity_when_called_is_not_equity_against_the_whole_range():
+    # We hold QQ and bet the river. The tight bot's range is half AA (beats us, never folds)
+    # and half AQ (loses to us, folds 98.5% of the time).
+    # Against the whole range we win 50%. But when the bot stays in it is nearly always AA:
+    #   P(AQ and stays) = 0.5 x 0.015 = 0.0075,  P(AA and stays) = 0.5
+    #   chance to win when called = 0.0075 / 0.5075 = 1.5%
+    s = river_spot(("Qs", "Qh"), {"AA": 0.5, "AQo": 0.5}, to_call=0, can_raise=True)
+    assert s.con.execute("SELECT equity_pct FROM spot").fetchone()[0] == pytest.approx(50, abs=2.5)
+    assert action(s, "check")["equity_when_called"] == pytest.approx(50, abs=2.5)  # nobody can fold to a check
+    for size in ("half pot", "pot", "all in"):
+        assert action(s, "raise", size)["equity_when_called"] == pytest.approx(1.5, abs=1.0)
+    # Betting 5 BB: 0.4925 x 10 (AQ folds) + 0.0075 x 15 (AQ stays, we win) - 0.5 x 5 (AA) = +2.54 BB.
+    # Checking: 50% x 10 = +5 BB. The bet only folds out the hands we beat, so check is best.
+    assert action(s, "raise", "half pot")["ev_bb"] == pytest.approx(2.54, abs=0.4)
+    assert s.best["move"] == "check" and s.gap_bb == pytest.approx(2.46, abs=0.6)
 
 
 def test_bluff_fails_against_a_hand_that_calls():

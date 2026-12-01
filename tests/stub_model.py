@@ -3,6 +3,8 @@
 Each step is one model turn:
     "SELECT ..."        -> the model calls run_sql with that query
     {...}               -> the model gives its final answer (the Advice fields)
+
+It also records what it was shown and the reasoning effort it was asked for.
     SomeException(...)  -> the provider fails on that call
 """
 
@@ -18,8 +20,9 @@ class ScriptedModel(Model):
         self.steps = list(steps)
         self.calls: list[dict] = []  # what the model was shown on each turn
 
-    async def get_response(self, system_instructions, input, *args, **kwargs) -> ModelResponse:
-        self.calls.append({"system": system_instructions, "input": json.dumps(input, default=str)})
+    async def get_response(self, system_instructions, input, model_settings, *args, **kwargs) -> ModelResponse:
+        effort = model_settings.reasoning.effort if model_settings.reasoning else None
+        self.calls.append({"system": system_instructions, "input": json.dumps(input, default=str), "effort": effort})
         step = self.steps.pop(0)
         if isinstance(step, Exception):
             raise step

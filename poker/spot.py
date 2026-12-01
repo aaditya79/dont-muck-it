@@ -59,9 +59,11 @@ TABLES = {
     ),
     "actions": (
         "id INT, move TEXT, size TEXT, raise_to_bb DOUBLE, cost_bb DOUBLE, ev_bb DOUBLE, "
-        "rank INT, is_best BOOLEAN, hero_chose BOOLEAN, bb_lost DOUBLE",
+        "equity_when_called DOUBLE, rank INT, is_best BOOLEAN, hero_chose BOOLEAN, bb_lost DOUBLE",
         "One row per legal move. ev_bb is the expected gain in BB compared with folding, against "
-        "these opponents, assuming no more betting after they respond. rank 1 is the best move. "
+        "these opponents, assuming no more betting after they respond. equity_when_called is the "
+        "chance to win (in percent) in the cases where at least one opponent stays in after this "
+        "move; it is lower than spot.equity_pct when weak hands fold. rank 1 is the best move. "
         "hero_chose and bb_lost are filled once the player has moved.",
     ),
     "fold_chance": (
@@ -234,19 +236,29 @@ def fold_chance(info: SpotInfo, opp: Opponent, hand: Hand, add: int, level: int)
     return bots.policy(bots.STYLES[opp.style], strength(hand, info.board), sit)["fold"]
 
 
-def expected_gain(info: SpotInfo, scenarios: list[Scenario], add: int, level: int) -> float:
-    """Average chips won, compared with folding, when we put in `add` more chips."""
-    total = 0.0
+def play_out(info: SpotInfo, scenarios: list[Scenario], add: int, level: int) -> tuple[float, float | None]:
+    """What happens when we put in `add` more chips and the bet to match becomes `level`.
+
+    Returns the average chips won compared with folding, and our chance to win in the
+    scenarios where at least one bot stays in (None if they always all fold).
+    """
+    total = share = called = 0.0
     for sc in scenarios:
-        others = [(paid, None) for paid in info.dead]
+        others, live = [(paid, None) for paid in info.dead], []
         for opp, hand, rank, luck in zip(info.opponents, sc.hands, sc.ranks, sc.luck):
             owes = max(0, min(level - opp.bet, opp.stack))
             if owes and luck < fold_chance(info, opp, hand, add, level):
                 others.append((opp.paid, None))
             else:
                 others.append((opp.paid + owes, rank))
+                live.append(rank)
         total += hero_winnings(info.paid + add, sc.hero_rank, others) - add
-    return total / len(scenarios)
+        if live:
+            called += 1
+            best = min([sc.hero_rank, *live])
+            if sc.hero_rank == best:  # a tie for the best hand counts as a share
+                share += 1 / (1 + live.count(best))
+    return total / len(scenarios), (share / called if called else None)
 
 
 def candidate_moves(info: SpotInfo) -> list[dict]:
@@ -298,6 +310,12 @@ class Spot:
     def best(self) -> dict:
         return min(self.actions, key=lambda a: a["rank"])
 
+    @property
+    def gap_bb(self) -> float | None:
+        """How far the best move is ahead of the next one. None when there is only one move."""
+        evs = sorted((a["ev_bb"] for a in self.actions), reverse=True)
+        return round(evs[0] - evs[1], 2) if len(evs) > 1 else None
+
     def choose(self, action: str, amount: int | None = None) -> dict:
         """Mark the move the player made (scoring it first if it's a new raise size)."""
         info = self.info
@@ -340,16 +358,18 @@ class Spot:
     def _score(self, move: dict) -> dict:
         info = self.info
         if move["move"] == "fold":
-            add, level, ev = 0, info.max_bet, 0.0
+            add, level, ev, called = 0, info.max_bet, 0.0, None
         else:
             raise_to = move["raise_to"]
             add = raise_to - info.bet if raise_to else info.to_call
             level = raise_to or info.max_bet
-            ev = expected_gain(info, self.scenarios, add, level)
+            ev, called = play_out(info, self.scenarios, add, level)
         return {
             "id": 0, "move": move["move"], "size": move["size"],
             "raise_to_bb": bb(move["raise_to"]) if move["raise_to"] else None,
-            "cost_bb": bb(add), "ev_bb": bb(ev), "rank": 0, "is_best": False,
+            "cost_bb": bb(add), "ev_bb": bb(ev),
+            "equity_when_called": None if called is None else round(100 * called, 1),
+            "rank": 0, "is_best": False,
             "hero_chose": None, "bb_lost": None, "_add": add, "_level": level,
         }
 

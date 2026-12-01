@@ -131,7 +131,23 @@ main { position: relative; display: flex; flex-direction: column; min-height: 0;
 aside { background: var(--slate-2); border-left: 1px solid #36424c; display: flex; flex-direction: column; min-height: 0; }
 .panel { padding: 16px 18px; border-bottom: 1px solid #36424c; }
 .panel h2 { margin: 0 0 8px; font-size: 17px; font-weight: 600; color: var(--brass); }
-.coach-msg { font-size: 15px; }
+.coach-msg { font-size: 15px; margin: 0; }
+.coach-msg.quiet { color: var(--muted); }
+.coach-head { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
+.claims { margin: 0 0 10px; padding-left: 18px; font-size: 15px; }
+.claims li { margin-bottom: 6px; }
+.src { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: rgba(217,169,63,.16);
+  color: var(--brass); font-size: 12px; font-family: ui-monospace, Menlo, monospace; white-space: nowrap; cursor: help; }
+.coach #coach { max-height: 52vh; overflow-y: auto; }
+.coach details { font-size: 13px; margin-top: 6px; }
+.coach summary { cursor: pointer; color: var(--muted); }
+.coach .query { margin: 6px 0 0; }
+.coach code { display: block; font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: rgba(0,0,0,.28);
+  padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
+.coach .rows { color: var(--muted); }
+.coach .refused { color: var(--bad); font-weight: 600; }
+.coach-foot { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.coach-foot .ok { color: var(--good); } .coach-foot .warn { color: var(--brass); }
 .math { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 15px; }
 .math dt { color: var(--muted); } .math dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .log { flex: 1; overflow-y: auto; padding: 12px 18px; font-size: 14px; }
@@ -231,9 +247,9 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
   </main>
 
   <aside>
-    <div class="panel">
+    <div class="panel coach">
       <h2>Coach</h2>
-      <p class="coach-msg" id="coach-msg">The coach speaks up on your turn.</p>
+      <div id="coach" aria-live="polite"></div>
     </div>
     <div class="panel">
       <h2>Table math</h2>
@@ -298,7 +314,8 @@ async function startGame(data) {
   $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
   $("sid").textContent = "Session " + sid.slice(0, 6) + "…";
   setModeButtons(); $("log").innerHTML = ""; said = {};
-  render();
+  render(); coachIdle();
+  if (mode === "hint" && view.legal) showCoach(askCoach("hint"));
 }
 
 $("setup-form").onsubmit = async (e) => {
@@ -325,7 +342,10 @@ function setModeButtons() {
 }
 document.querySelectorAll(".mode-toggle button").forEach((b) => (b.onclick = async () => {
   mode = b.dataset.mode; setModeButtons();
-  try { await api(`/api/table/${sid}/mode`, { mode }); } catch (err) { toast(err.message); }
+  try {
+    const data = await api(`/api/table/${sid}/mode`, { mode });
+    if (mode === "hint" && data.view.legal) showCoach(askCoach("hint")); else coachIdle();
+  } catch (err) { toast(err.message); }
 }));
 $("copy-sid").onclick = async () => { await navigator.clipboard.writeText(sid); toast("Session ID copied"); };
 $("new-table").onclick = () => { $("game").classList.add("hidden"); $("setup").classList.remove("hidden"); };
@@ -467,6 +487,62 @@ function logResult() {
   if (r.showdown) Object.entries(r.shown).forEach(([s, cards]) => +s !== 0 && logLine(`${view.seats[s].name} showed ${cards.join(" ")}`));
 }
 
+/* ---------- coach ---------- */
+// The server starts the coach in the background as soon as a spot exists. The page asks for the
+// answer right away, and shows it when both the answer and the bots' moves have arrived.
+const STATUS = {
+  passed: ["ok", "Every claim checked by the flow guard"],
+  retried: ["ok", "Blocked once by the flow guard, then fixed"],
+  trimmed: ["warn", "The flow guard removed claims it could not verify"],
+  template: ["warn", "Written by code: the coach was unavailable or blocked"],
+};
+let coachTurn = 0;
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function coachNote(text) { $("coach").replaceChildren(el("p", "coach-msg quiet", text)); }
+function coachIdle() {
+  coachTurn++;
+  coachNote(mode === "hint" ? "The coach speaks up on your turn." : "The coach reviews each move after you make it.");
+}
+function askCoach(kind, note) {
+  const turn = ++coachTurn;
+  coachNote(note || (kind === "hint" ? "The coach is working out a hint…" : "The coach is reviewing your move…"));
+  return api(`/api/table/${sid}/coach/${kind}`).then((c) => ({ turn, c }), (err) => ({ turn, err }));
+}
+async function showCoach(pending) {
+  const { turn, c, err } = await pending;
+  if (turn !== coachTurn) return;  // a newer spot has taken over
+  if (err) return coachNote(err.message);
+  const box = $("coach"); box.replaceChildren(el("p", "coach-head", c.headline));
+  const list = el("ul", "claims");
+  c.claims.forEach((claim) => {
+    const li = el("li", "", claim.text + " ");
+    const src = el("span", "src", `${claim.table}.${claim.column}`);
+    src.title = `Value ${claim.value} from ${claim.table}.${claim.column}, row ${claim.row_id}`;
+    li.append(src); list.append(li);
+  });
+  box.append(list);
+  if (c.queries.length) {
+    const d = el("details"); d.append(el("summary", "", `SQL the coach ran (${c.queries.length})`));
+    c.queries.forEach((q) => {
+      const row = el("div", "query"); row.append(el("code", "", q.sql));
+      row.append(q.refused ? el("span", "refused", `${q.id} refused: ${q.refused}`)
+        : el("span", "rows", q.error ? `${q.id} error: ${q.error}` : `${q.id}: ${q.rows} row${q.rows === 1 ? "" : "s"}`));
+      d.append(row);
+    });
+    box.append(d);
+  }
+  const blocked = c.blocked.flat();
+  if (blocked.length) {
+    const d = el("details"); d.append(el("summary", "", `What the flow guard blocked (${blocked.length})`));
+    blocked.forEach((p) => d.append(el("div", "query", `${p.reason.replace("_", " ")}: ${p.detail}`)));
+    box.append(d);
+  }
+  const [cls, label] = STATUS[c.status];
+  const foot = el("p", "coach-foot"); foot.append(el("span", cls, label));
+  if (c.model) foot.append(` · ${c.model.split("/").pop()}${c.effort ? ", " + c.effort + " reasoning" : ""} · ${c.seconds}s`);
+  box.append(foot);
+}
+
 /* ---------- play ---------- */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function playSteps(steps) {
@@ -483,13 +559,16 @@ async function playSteps(steps) {
 async function deal() {
   if (busy) return; busy = true; render();
   try {
+    coachIdle();
     const data = await api(`/api/table/${sid}/deal`, {});
+    const hint = data.coach_pending.includes("hint") ? askCoach("hint") : null;  // already running on the server
     said = {}; lastBoard = 0; view = data.start;
     logLine(`Hand ${view.hand}`, "street");
     logLine(`You're ${view.seats[0].position} with ${view.seats[0].cards.join(" ")}`, "you");
     render(); await sleep(STEP_MS);
     await playSteps(data.steps);
     view = data.view;
+    if (hint) showCoach(hint);
   } catch (err) { toast(err.message); }
   busy = false; render(); logResult();
 }
@@ -498,8 +577,17 @@ async function act(action, amount) {
   if (busy) return; busy = true; render();
   try {
     const data = await api(`/api/table/${sid}/act`, { action, amount });
+    const g = data.graded;
+    let review = null, hint = null;
+    if (data.coach_pending.includes("review")) {  // code has graded the move already; the coach explains it
+      const grade = g.bb_lost > 0.1 ? `You chose ${g.hero_move}. Best was ${g.best_move}: ${g.bb_lost} BB lost.` : `Good move: ${g.hero_move}.`;
+      review = askCoach("review", grade + " The coach is writing up why…");
+      showCoach(review);
+    } else if (data.coach_pending.includes("hint")) hint = askCoach("hint");
+    else if (mode === "hint") coachIdle();
     await playSteps(data.steps);
     view = data.view;
+    if (hint) showCoach(hint);
   } catch (err) { toast(err.message); }
   busy = false; render(); logResult();
 }

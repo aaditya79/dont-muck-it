@@ -57,10 +57,32 @@ Every number the coach says comes from a SQL query, and the coach can never see 
   57.3 is equity against the whole range). The guard checks where a number comes from, not what
   it is said to mean. Possible fix: add an equity-when-called column so the right number exists.
 
+## Done (Dec 1, third pass): claims, routing, and the coach in the app
+- Claim-level provenance. The coach returns `{move, raise_to_bb, claims}`; a claim is
+  `{text, value, table, column, row_id}`. The guard checks the value is that exact cell, that the
+  column was selected under its own name (no AS, no math), and that the column fits the sentence
+  (`flow_guard.MEANINGS`: "if they call" -> `actions.equity_when_called`, folds -> `fold_chance.fold_pct`,
+  pot odds/price -> `spot.pot_odds_pct`, and so on). A percentage must say %, a BB amount must say BB.
+  The headline is written by code. Only verified claims are shown: blocked -> one retry -> keep the
+  verified claims (`trimmed`) -> template if none or the move is wrong.
+- `actions.equity_when_called`: chance to win when at least one bot stays in after the move.
+- Spelled numbers are rejected only as quantities (next to BB, %, percent, times, chips, big blinds, pot).
+- Routing (`coach.pick_route`): top two moves 1 BB or more apart -> flash-lite; closer -> flash with
+  `reasoning_effort=high`. The other model is the fallback. `route`, `model`, `effort`, `gap_bb` are
+  in every turn record.
+- `app.py` is async. The spot is solved and the hint task started as soon as it is the player's turn,
+  before the page has shown the bots' moves; `GET /coach/hint` collects it. Acting cancels a hint that
+  hasn't arrived. Every move is graded in code; in Review mode a review task starts and
+  `GET /coach/review` collects it. `GET /turns` lists the turn records. `COACH=off` plays with no model.
+- UI: coach panel with headline, claims with their `table.column` source, the SQL (refused queries in
+  red), what the guard blocked, and which model answered.
+- 105 tests. `tests/conftest.py` makes any test that builds a live model fail.
+- Not yet tried live: flash-lite with the tool and schema, and `reasoning_effort=high` on flash.
+
 ## Next
-1. Wire into `app.py`: build the spot when it's the human's turn, `/hint`, grade on `/act`,
-   keep `Decision`s in the session, show the SQL and any refused query in the UI. Add free-form
-   questions (grader task 3): same tool and number check, no move check.
+1. One live check of both routes (ask first). Then free-form questions for grader task 3
+   ("What cards does the Bluffer have?", "How have I played pocket pairs?"): same tool and claims,
+   no move check, and a plain refusal sentence written by code when a query is refused.
 4. Stats page with charts, sessions in Cloud Storage, memory of leaks across sessions, guardrails.
 5. Add-ons (name in README only if working): Scout agent for mystery tables (agent-as-tool,
    parallel fan-out), dynamic reasoning effort on close spots, film study inbox (background agent),

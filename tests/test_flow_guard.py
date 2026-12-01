@@ -2,7 +2,8 @@
 
 import pytest
 
-from flow_guard import Ledger, Refused, check_advice, check_sql, spelled_numbers, unsourced_numbers
+from flow_guard import Claim, Ledger, Refused, check_advice, check_claim, check_sql, spelled_numbers, unsourced_numbers
+from tests.test_spot import river_spot
 from poker import spot
 from poker.engine import HUMAN, Table
 
@@ -80,75 +81,200 @@ def test_ledger_numbers_rows_and_keeps_failures(live_spot):
     bad = ledger.run("SELECT nope FROM actions")
     assert ok.id == "q1" and '"row": "q1.r1"' in ok.for_model()
     assert bad.error and bad.for_model().startswith("SQL error")
-    assert ledger.row_ids() == {f"q1.r{i}" for i in range(1, len(ok.rows) + 1)}
+    assert ok.tables == {"actions"} and ledger.find("q1.r1") == (ok, ok.rows[0])
+    assert ledger.find("q2.r1") is None and ledger.find("q9.r1") is None
 
 
-class FakeLedger(Ledger):
-    def __init__(self, rows):
-        from flow_guard import Query
-        self.queries = [Query("q1", "", rows=rows)]
+ROW = {"move": "raise", "size": "half pot", "raise_to_bb": 3.0, "ev_bb": -4.89, "equity_pct": 47.8,
+       "hero_class": "77", "hero_cards": "7h 7d", "is_best": True}
+VALUES = [3.0, 4.89, 47.8, 77.0, 7.0, 7.0]  # numbers_in(ROW.values())
 
 
-LEDGER = FakeLedger([
-    {"move": "raise", "raise_to_bb": 3.0, "ev_bb": 1.03, "equity_pct": 47.8, "is_best": True},
-    {"move": "raise", "size": "half pot", "raise_to_bb": 100.0, "ev_bb": -4.89, "hero_class": "77", "hero_cards": "7h 7d"},
-])
+def test_numbers_in_a_row():
+    from flow_guard import numbers_in
+    assert numbers_in(ROW.values()) == VALUES
 
 
 @pytest.mark.parametrize("text", [
-    "Raise to 3 BB. It gains 1.03 BB.",
+    "Raise to 3 BB.",
     "You win about 48% of the time.",          # 47.8 rounded the way the text rounds
     "You win 47.8% of the time.",
-    "Shoving loses 4.89 BB.",                  # the sign may be said in words
-    "It gains about 1 BB.",
+    "It loses 4.89 BB.",                       # the sign may be said in words
     "With 77 you are ahead (q1.r2).",          # hand class from a text cell, and a row citation
     "Holding 7h 7d against AKs or T9o, a 3-bet works.",
-    "A raise to 100 BB is too much.",
 ])
 def test_sourced_numbers_pass(text):
-    assert unsourced_numbers(text, LEDGER) == []
+    assert unsourced_numbers(text, VALUES) == []
 
 
 @pytest.mark.parametrize("text, invented", [
     ("You win 62% of the time.", ["62"]),
-    ("You win 47.3% of the time.", ["47.3"]),  # close, but not what the result says
+    ("You win 47.3% of the time.", ["47.3"]),  # close, but not what the cell says
     ("It gains 1.5 BB against 2 opponents.", ["1.5", "2"]),
     ("The pot is 1,250 chips.", ["1250"]),
     ("With 88 you are ahead.", ["88"]),        # the player holds 77
 ])
 def test_invented_numbers_are_caught(text, invented):
-    assert unsourced_numbers(text, LEDGER) == invented
+    assert unsourced_numbers(text, VALUES) == invented
 
 
 @pytest.mark.parametrize("text, words", [
     ("You win about sixty percent here.", ["sixty"]),
-    ("Only one opponent is left, and two cards are still to come.", ["one", "two"]),
-    ("This one wins half the time.", ["one"]),          # 'half' is in a result as the label 'half pot'
-    ("Twenty-five BB is a third of the pot, a hundred is too much.", ["Twenty", "five", "hundred"]),
-    ("A half pot raise to 3 BB is best against this opponent.", []),
-    ("Someone will call; none of them fold often.", []),  # no number hides inside these words
+    ("It gains two BB and wins nine times in ten.", ["two", "nine"]),
+    ("Twenty-five percent is the price, a hundred big blinds is too much.", ["Twenty-five", "hundred"]),
+    ("Betting half pot is fine.", ["half"]),                 # unless 'half pot' is a label in the row
+    # Number words that aren't quantities pass:
+    ("This one is close, and no one folds.", []),
+    ("Only one opponent is left with two cards to come.", []),
+    ("A raise to 3 BB is the best one against this opponent.", []),
 ])
-def test_spelled_out_numbers_are_rejected(text, words):
-    assert spelled_numbers(text, LEDGER) == words
+def test_spelled_out_quantities_are_rejected(text, words):
+    assert spelled_numbers(text) == words
 
 
-def test_advice_must_match_the_best_move_and_cite_real_rows(live_spot):
-    s, _ = live_spot
+def test_a_size_label_from_the_row_may_be_repeated():
+    assert spelled_numbers("Betting half pot is fine.", labels={"half", "pot", "raise"}) == []
+
+
+# ---- claims ---------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def bet_spot():
+    """River, we hold QQ and can bet. The tight bot has AA half the time (never folds) and AQ half
+    the time (folds 98.5%). Range equity is about 50%, but equity when called is about 1.5%."""
+    s = river_spot(("Qs", "Qh"), {"AA": 0.5, "AQo": 0.5}, to_call=0, can_raise=True)
     ledger = Ledger(s.con)
-    ledger.run("SELECT move, raise_to_bb, ev_bb FROM actions ORDER BY rank")
-    best, worst = s.best, max(s.actions, key=lambda a: a["rank"])
-    text = f"It gains {best['ev_bb']} BB."
-    assert check_advice(s, ledger, best["move"], best["raise_to_bb"], text, ["q1.r1"]) == []
+    ledger.run("SELECT * FROM spot")                                   # q1
+    ledger.run("SELECT * FROM actions ORDER BY id")                    # q2: r1 check, r2 half pot, r3 pot
+    ledger.run("SELECT * FROM fold_chance ORDER BY action_id")         # q3: r1 half pot
+    return s, ledger
 
-    reasons = lambda *args: [p.reason for p in check_advice(s, ledger, *args)]
-    assert reasons(worst["move"], worst["raise_to_bb"], text, ["q1.r1"]) == ["wrong_move"]
-    assert reasons(best["move"], best["raise_to_bb"], "You win 99.9% here.", ["q7.r1"]) == ["invented_number", "bad_citation"]
-    assert reasons(best["move"], best["raise_to_bb"], text, []) == ["bad_citation"]
-    assert reasons(best["move"], best["raise_to_bb"], "You win nine times in ten.", ["q1.r1"]) == ["spelled_number"] * 2
-    # The math looks one step ahead, so the coach may not claim more than that.
-    assert reasons(best["move"], best["raise_to_bb"], "This is the GTO play and the optimal line.", ["q1.r1"]) == ["overclaim"] * 2
-    assert reasons(best["move"], best["raise_to_bb"],
-                   "This is the best move against these bots, assuming no more betting.", ["q1.r1"]) == []
+
+def reasons(ledger, **claim) -> list[str]:
+    return [reason for reason, _ in check_claim(ledger, Claim(**claim))]
+
+
+def test_claims_tied_to_the_right_cell_pass(bet_spot):
+    s, ledger = bet_spot
+    equity = ledger.find("q1.r1")[1]["equity_pct"]
+    check, half = ledger.find("q2.r1")[1], ledger.find("q2.r2")[1]
+    fold = ledger.find("q3.r1")[1]["fold_pct"]
+    good = [
+        dict(text=f"Checking gains {check['ev_bb']} BB compared with folding.", value=check["ev_bb"],
+             table="actions", column="ev_bb", row_id="q2.r1"),
+        dict(text=f"You win {equity}% of the time against their whole range.", value=equity,
+             table="spot", column="equity_pct", row_id="q1.r1"),
+        dict(text=f"If they call a bet of 5 BB, you win only {half['equity_when_called']}% of the time.",
+             value=half["equity_when_called"], table="actions", column="equity_when_called", row_id="q2.r2"),
+        dict(text=f"The bot folds {fold}% of the time to a half pot bet.", value=fold,
+             table="fold_chance", column="fold_pct", row_id="q3.r1"),
+        dict(text=f"Rounded, that is about {round(equity)}% equity.", value=equity,
+             table="spot", column="equity_pct", row_id="q1.r1"),
+    ]
+    for claim in good:
+        assert check_claim(ledger, Claim(**claim)) == [], claim["text"]
+
+
+def test_range_equity_may_not_be_used_for_if_they_call(bet_spot):
+    """The failure from the first live call: a real number, sourced, with the wrong meaning."""
+    s, ledger = bet_spot
+    equity = ledger.find("q1.r1")[1]["equity_pct"]          # about 50: against the whole range
+    called = ledger.find("q2.r3")[1]["equity_when_called"]  # about 1.5: against the hands that call
+    assert equity > 40 and called < 5
+    found = check_claim(ledger, Claim(text=f"If they call, your equity is {equity}%.", value=equity,
+                                      table="spot", column="equity_pct", row_id="q1.r1"))
+    assert [r for r, _ in found] == ["wrong_column"]
+    assert "needs actions.equity_when_called, not spot.equity_pct" in found[0][1]
+    # The sentence from the live call packs two meanings into one claim, so no column can fit it.
+    found = check_claim(ledger, Claim(text=f"If they call, your equity of {equity}% easily beats the 0% pot odds.",
+                                      value=equity, table="spot", column="equity_pct", row_id="q1.r1"))
+    assert [r for r, _ in found] == ["wrong_column"] and "split it into separate claims" in found[0][1]
+    # Our own call is a different thing and stays allowed.
+    assert reasons(ledger, text=f"If you check, you win {equity}% of the time.", value=equity,
+                   table="spot", column="equity_pct", row_id="q1.r1") == []
+
+
+def test_other_wrong_columns(bet_spot):
+    s, ledger = bet_spot
+    equity = ledger.find("q1.r1")[1]["equity_pct"]
+    fold = ledger.find("q3.r1")[1]["fold_pct"]
+    ev = ledger.find("q2.r1")[1]["ev_bb"]
+    wrong = [
+        dict(text=f"The bot folds {equity}% of the time.", value=equity, table="spot", column="equity_pct", row_id="q1.r1"),
+        dict(text=f"You win {fold}% of the time.", value=fold, table="fold_chance", column="fold_pct", row_id="q3.r1"),
+        dict(text=f"The pot odds are {equity}%.", value=equity, table="spot", column="equity_pct", row_id="q1.r1"),
+        dict(text=f"Checking gains {equity} BB.", value=equity, table="spot", column="equity_pct", row_id="q1.r1"),
+        dict(text=f"Your equity is {ev}.", value=ev, table="actions", column="ev_bb", row_id="q2.r1"),
+    ]
+    for claim in wrong:
+        assert "wrong_column" in reasons(ledger, **claim), claim["text"]
+    # A percentage must be stated as one.
+    assert reasons(ledger, text=f"Your chance is {equity} here.", value=equity,
+                   table="spot", column="equity_pct", row_id="q1.r1") == ["wrong_column"]
+
+
+def test_the_value_must_be_that_exact_cell(bet_spot):
+    s, ledger = bet_spot
+    equity = ledger.find("q1.r1")[1]["equity_pct"]
+    at = dict(table="spot", column="equity_pct", row_id="q1.r1")
+    assert reasons(ledger, text="You win 93.7% of the time.", value=93.7, **at) == ["invented_number"]
+    assert reasons(ledger, text=f"You win {equity}% of the time.", value=equity + 1, **at) == ["invented_number"]
+    assert reasons(ledger, text="You win 93.7% of the time.", value=equity, **at) == ["invented_number"]
+    assert reasons(ledger, text="Your win % is high.", value=equity, **at) == ["invented_number"]  # no number said
+    assert reasons(ledger, text=f"You win {equity}% of the time, or 31 times in 62.", value=equity, **at) == ["invented_number"] * 2
+    assert reasons(ledger, text=f"You win {equity}% here, about sixty percent.", value=equity, **at) == ["spelled_number"]
+    assert reasons(ledger, text=f"You win {equity}%, so this is the optimal, GTO play.", value=equity, **at) == ["overclaim"] * 2
+
+
+def test_citations_must_be_real(bet_spot):
+    s, ledger = bet_spot
+    equity = ledger.find("q1.r1")[1]["equity_pct"]
+    claim = dict(text=f"You win {equity}% of the time.", value=equity)
+    assert reasons(ledger, **claim, table="spot", column="equity_pct", row_id="q9.r1") == ["bad_citation"]
+    assert reasons(ledger, **claim, table="equity", column="equity_pct", row_id="q1.r1") == ["bad_citation"]  # q1 read spot
+    assert reasons(ledger, **claim, table="spot", column="win_rate", row_id="q1.r1") == ["bad_citation"]
+    assert reasons(ledger, **claim, table="hole_cards", column="card1", row_id="q1.r1") == ["bad_citation"]
+    assert reasons(ledger, text="The board is Kc.", value=1, table="spot", column="board", row_id="q1.r1") == ["bad_citation"]
+
+
+def test_an_alias_cannot_dress_up_another_column(bet_spot):
+    s, _ = bet_spot
+    ledger = Ledger(s.con)
+    for sql in ("SELECT s.equity_pct AS equity_when_called FROM spot s, actions a WHERE a.move = 'raise' LIMIT 1",
+                "SELECT * FROM (SELECT equity_pct AS equity_when_called FROM spot), actions LIMIT 1",
+                "SELECT max(equity_when_called) + 40 AS equity_when_called FROM actions"):
+        q = ledger.run(sql)
+        assert q.rows and "equity_when_called" in q.renamed
+        equity = q.rows[0]["equity_when_called"]  # not the real column
+        found = check_claim(ledger, Claim(text=f"If they call, you win {equity}% of the time.", value=equity,
+                                          table="actions", column="equity_when_called", row_id=f"{q.id}.r1"))
+        assert [r for r, _ in found] == ["bad_citation"], sql
+    # Selecting a column under its own name, even with a table prefix, is fine.
+    q = ledger.run("SELECT a.equity_when_called AS equity_when_called, a.move FROM actions a WHERE size = 'pot'")
+    equity = q.rows[0]["equity_when_called"]
+    found = check_claim(ledger, Claim(text=f"If they call, you win {equity}% of the time.", value=equity,
+                                      table="actions", column="equity_when_called", row_id=f"{q.id}.r1"))
+    assert found == []
+
+
+def test_advice_needs_the_best_move_and_keeps_only_verified_claims(bet_spot):
+    s, ledger = bet_spot
+    equity = ledger.find("q1.r1")[1]["equity_pct"]
+    good = Claim(text=f"You win {equity}% of the time.", value=equity, table="spot", column="equity_pct", row_id="q1.r1")
+    bad = Claim(text=f"If they call, you win {equity}% of the time.", value=equity, table="spot", column="equity_pct", row_id="q1.r1")
+    assert s.best["move"] == "check"
+
+    verdict = check_advice(s, ledger, "check", None, [good])
+    assert verdict.clean and verdict.move_ok and verdict.verified == [0]
+
+    verdict = check_advice(s, ledger, "check", None, [bad, good])
+    assert not verdict.clean and verdict.verified == [1]
+    assert [(p.reason, p.claim) for p in verdict.problems] == [("wrong_column", 0)]
+    assert verdict.problems[0].detail.startswith("Claim 1: ")
+
+    verdict = check_advice(s, ledger, "raise", 5.0, [good])
+    assert not verdict.move_ok and [(p.reason, p.claim) for p in verdict.problems] == [("wrong_move", None)]
+    assert [p.reason for p in check_advice(s, ledger, "check", None, []).problems] == ["bad_citation"]
 
 
 def test_ties_within_a_tenth_of_a_big_blind_count_as_best(live_spot):

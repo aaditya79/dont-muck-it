@@ -1,6 +1,7 @@
-"""Coach checks with a scripted model. No live model calls."""
+"""Coach checks with a scripted model. No live model calls (tests/conftest.py blocks them)."""
 
 import asyncio
+import json
 import re
 
 import pytest
@@ -9,14 +10,10 @@ import coach
 from poker import spot
 from poker.engine import HUMAN, Table
 from tests.stub_model import ScriptedModel
+from tests.test_spot import river_spot
 
-READ_ACTIONS = "SELECT move, size, raise_to_bb, ev_bb, hero_chose, bb_lost FROM actions ORDER BY rank"
-READ_SPOT = "SELECT equity_pct, pot_odds_pct FROM spot"
-
-
-@pytest.fixture(autouse=True)
-def no_waiting(monkeypatch):
-    monkeypatch.setattr(coach, "BACKOFF_SECONDS", (0, 0))
+READ_ACTIONS = "SELECT * FROM actions ORDER BY rank"  # q1.r1 is the best move
+READ_SPOT = "SELECT * FROM spot"                      # q2.r1
 
 
 @pytest.fixture
@@ -28,74 +25,106 @@ def table():
     return t
 
 
-def good_answer(s: spot.Spot) -> dict:
-    """What a careful model would say after READ_ACTIONS and READ_SPOT."""
+def claim(text, value, table, column, row_id) -> dict:
+    return {"text": text, "value": value, "table": table, "column": column, "row_id": row_id}
+
+
+def gain_claim(s: spot.Spot) -> dict:
     best = s.best
+    return claim(f"The move '{spot.describe(best)}' gains {best['ev_bb']} BB compared with folding.",
+                 best["ev_bb"], "actions", "ev_bb", "q1.r1")
+
+
+def equity_claim(s: spot.Spot) -> dict:
     equity = s.con.execute("SELECT equity_pct FROM spot").fetchone()[0]
-    return {
-        "move": best["move"], "raise_to_bb": best["raise_to_bb"],
-        "headline": f"Against these bots, assuming no more betting, the best move is to {spot.describe(best)}.",
-        "reasons": [f"It gains {best['ev_bb']} BB compared with folding.", f"You win {equity}% of the time."],
-        "cited_rows": ["q1.r1", "q2.r1"],
-    }
+    return claim(f"You win {equity}% of the time against their range.", equity, "spot", "equity_pct", "q2.r1")
 
 
-def run(s, steps, mode="hint", fallback_steps=()):
-    models = [ScriptedModel(steps), ScriptedModel(fallback_steps)]
-    return asyncio.run(coach.advise(s, mode, models)), models
+def answer(s: spot.Spot, *claims: dict) -> dict:
+    """What a careful model would say after READ_ACTIONS and READ_SPOT."""
+    return {"move": s.best["move"], "raise_to_bb": s.best["raise_to_bb"],
+            "claims": list(claims) or [gain_claim(s), equity_claim(s)]}
+
+
+def run(s, steps, mode="hint", other_steps=()):
+    """Coach the spot with scripted models: `steps` for the route's first model, `other_steps` for its fallback."""
+    first, other = coach.pick_route(s).models
+    models = {first: ScriptedModel(steps), other: ScriptedModel(other_steps)}
+    result = asyncio.run(coach.advise(s, mode, models.__getitem__))
+    return result, (models[first], models[other])
 
 
 def test_a_sourced_answer_passes(table):
     s = spot.build(table, samples=500)
-    result, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, good_answer(s)])
+    result, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
     assert result.status == "passed" and result.blocked == []
-    assert result.advice.move == s.best["move"]
+    assert (result.move, result.raise_to_bb) == (s.best["move"], s.best["raise_to_bb"])
+    assert result.headline == f"Best move against these bots, assuming no more betting: {spot.describe(s.best)}."
+    assert [c.column for c in result.claims] == ["ev_bb", "equity_pct"]
     assert [q.sql for q in result.queries] == [READ_ACTIONS, READ_SPOT]
     system = model.calls[0]["system"]
-    assert "about to act" in system and "actions(" in system
-    assert "assuming no more betting" in system and "as digits" in system
+    assert "about to act" in system and "actions(" in system and "assuming no more betting" in system
+    assert "only actions.equity_when_called" in system  # the column rules come from the guard's own map
+    assert "hole_cards(" not in system                  # the blocked table isn't in the schema the coach is given
+    route = coach.pick_route(s)
     assert result.record() == {
-        "hand": 1, "street": "preflop", "mode": "hint", "seconds": result.info["seconds"],
+        "hand": 1, "street": "preflop", "mode": "hint", "route": route.kind, "gap_bb": route.gap_bb,
+        "model": route.models[0], "effort": route.effort, "seconds": result.info["seconds"],
         "model_requests": 3, "input_tokens": 0, "output_tokens": 0,
         "status": "passed", "first_draft_blocked": False, "first_draft_reasons": [], "blocked_answers": 0,
-        "template": False, "invented_numbers_caught": 0, "spelled_numbers_caught": 0, "wrong_moves_caught": 0,
-        "overclaims_caught": 0, "bad_citations_caught": 0, "queries": 2, "refused_queries": 0,
-        "sql_errors": 0, "error": None,
+        "template": False, "claims_shown": 2, "invented_numbers_caught": 0, "wrong_columns_caught": 0,
+        "spelled_numbers_caught": 0, "wrong_moves_caught": 0, "overclaims_caught": 0,
+        "bad_citations_caught": 0, "queries": 2, "refused_queries": 0, "sql_errors": 0, "error": None,
     }
-    assert "hole_cards(" not in system  # the blocked table isn't in the schema the coach is given
 
 
 def test_an_invented_number_is_blocked_then_fixed(table):
     s = spot.build(table, samples=500)
-    invented = dict(good_answer(s), reasons=["You win 93.7% of the time."], cited_rows=["q1.r1"])
-    result, (model, _) = run(s, [READ_ACTIONS, invented, READ_SPOT, good_answer(s)])
-    assert result.status == "retried"
-    assert [(p.reason, p.detail) for p in result.blocked[0]] == [
-        ("invented_number", "The number 93.7 is not in any query result from this turn.")]
+    invented = claim("You win 93.7% of the time.", 93.7, "spot", "equity_pct", "q2.r1")
+    result, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer(s, gain_claim(s), invented), answer(s)])
+    assert result.status == "retried" and len(result.claims) == 2
+    assert {p.reason for p in result.blocked[0]} == {"invented_number"} and result.blocked[0][0].claim == 1
+    assert "Claim 2: value 93.7 is not the cell spot.equity_pct" in model.calls[-1]["input"]  # the retry is told why
     record = result.record()
     assert record["first_draft_blocked"] and record["first_draft_reasons"] == ["invented_number"]
     assert record["invented_numbers_caught"] == 1 and not record["template"]
-    assert "93.7 is not in any query result" in model.calls[-1]["input"]  # the retry is told why
+
+
+def test_the_live_failure_is_blocked_and_only_verified_claims_are_shown(table):
+    """Range equity said as "if they call". The model repeats it, so that claim is dropped."""
+    s = spot.build(table, samples=500)
+    equity = s.con.execute("SELECT equity_pct FROM spot").fetchone()[0]
+    misused = claim(f"If they call, your equity is {equity}%.", equity, "spot", "equity_pct", "q2.r1")
+    stubborn = answer(s, gain_claim(s), misused)
+    result, _ = run(s, [READ_ACTIONS, READ_SPOT, stubborn, stubborn])
+    assert result.status == "trimmed"
+    assert [c.text for c in result.claims] == [gain_claim(s)["text"]]
+    assert all("If they call" not in c.text for c in result.claims)
+    record = result.record()
+    assert record["first_draft_reasons"] == ["wrong_column"] and record["wrong_columns_caught"] == 2
+    assert record["claims_shown"] == 1 and not record["template"]
 
 
 def test_a_wrong_move_twice_falls_back_to_the_template(table):
     s = spot.build(table, samples=500)
     worst = max(s.actions, key=lambda a: a["rank"])
-    wrong = dict(good_answer(s), move=worst["move"], raise_to_bb=worst["raise_to_bb"])
-    result, _ = run(s, [READ_ACTIONS, READ_SPOT, wrong, READ_ACTIONS, wrong])
+    wrong = dict(answer(s), move=worst["move"], raise_to_bb=worst["raise_to_bb"])
+    result, _ = run(s, [READ_ACTIONS, READ_SPOT, wrong, wrong])
     assert result.status == "template" and len(result.blocked) == 2
+    assert (result.move, result.raise_to_bb) == (s.best["move"], s.best["raise_to_bb"])
+    assert spot.describe(s.best) in result.headline and "assuming no more betting" in result.headline
+    assert [c.row_id for c in result.claims] == ["code", "code"]
     record = result.record()
-    assert record["template"] and record["wrong_moves_caught"] == 2 and record["blocked_answers"] == 2
-    assert "assuming no more betting" in result.advice.headline
-    assert result.advice.move == s.best["move"] and result.advice.raise_to_bb == s.best["raise_to_bb"]
-    assert spot.describe(s.best) in result.advice.headline
+    assert record["template"] and record["wrong_moves_caught"] == 2 and record["model"] is None
 
 
 def test_the_coach_never_sees_bot_cards(table):
     s = spot.build(table, samples=500)
-    everything = [f"SELECT * FROM {name}" for name in spot.TABLES]  # hole_cards included
+    everything = [f"SELECT * FROM {name}" for name in spot.TABLES]  # hole_cards included, as q8
     sneaky = ["SELECT * FROM query_table('hole_' || 'cards')", "SUMMARIZE hole_cards"]
-    result, (model, _) = run(s, [*everything, *sneaky, good_answer(s)])
+    gain = dict(gain_claim(s), row_id=f"q3.r{s.best['id']}")        # q3 is actions, in id order
+    result, (model, _) = run(s, [*everything, *sneaky, answer(s, gain)])
+    assert result.status == "passed"
     refused = [q for q in result.queries if q.refused]
     assert len(refused) == 3 and all(q.rows == [] for q in refused)
     results = "\n".join(c["input"] for c in model.calls)  # every tool result the model was given
@@ -111,15 +140,16 @@ def test_review_mode_grades_the_move(table):
     worst = max(s.actions, key=lambda a: a["rank"])
     graded = s.grade(worst["move"], int(worst["raise_to_bb"] * 100) if worst["raise_to_bb"] else None)
     assert graded.bb_lost > 0
-    answer = dict(good_answer(s), headline=f"That lost {graded.bb_lost} BB.")
-    result, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer], mode="review")
+    chosen_row = f"q1.r{worst['rank']}"
+    lost = claim(f"Your move lost {graded.bb_lost} BB.", graded.bb_lost, "actions", "bb_lost", chosen_row)
+    result, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer(s, lost, equity_claim(s))], mode="review")
     assert result.status == "passed"
+    assert result.headline == (f"You chose {graded.hero_move}. The best move against these bots, assuming no more "
+                               f"betting, was {graded.best_move}. Your move lost {graded.bb_lost:g} BB.")
     assert "has just moved" in model.calls[0]["system"] and "about to act" not in model.calls[0]["system"]
 
-    fallback = coach.template(s, "review")
-    assert fallback.headline == (f"You chose {graded.hero_move}. The best move against these bots, "
-                                 f"assuming no more betting, was {graded.best_move}.")
-    assert fallback.reasons[0] == f"Your move lost {graded.bb_lost:g} BB."
+    s.grade(s.best["move"], int(s.best["raise_to_bb"] * 100) if s.best["raise_to_bb"] else None)
+    assert coach.headline(s, "review").startswith("Good move: ")
 
 
 def test_instructions_change_with_the_spot():
@@ -131,41 +161,79 @@ def test_instructions_change_with_the_spot():
             t.start_hand()
             t.run_bots()
         s = spot.build(t, samples=200)
-        _, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, good_answer(s)])
+        _, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
         return model.calls[0]["system"]
 
     assert "styles are unknown" in system_for(["loose", "station"], mystery=True)
     assert "styles are unknown" not in system_for(["loose", "station"], mystery=False)
 
 
-def test_model_errors_move_to_the_fallback_model(table):
-    s = spot.build(table, samples=500)
+# ---- which model answers ---------------------------------------------------------------
+
+def clear_spot() -> spot.Spot:
+    # QQ against only JJ, facing a bet: call gains 20 BB and fold gains 0, so the gap is 20 BB.
+    return river_spot(("Qs", "Qh"), {"JJ": 1.0})
+
+
+def close_spot() -> spot.Spot:
+    # A bluff where betting 5 BB (+9.78) and betting 10 BB (+9.70) are 0.08 BB apart.
+    return river_spot(("3d", "5h"), {"AQo": 1.0}, to_call=0, can_raise=True)
+
+
+def test_a_clear_spot_goes_to_the_fast_model():
+    s = clear_spot()
+    assert coach.pick_route(s) == coach.Route("clear", 20.0, (coach.FAST_MODEL, coach.MODEL), None)
+    result, (fast, strong) = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
+    assert result.status == "passed" and strong.calls == []
+    assert {c["effort"] for c in fast.calls} == {None}
+    assert (result.info["route"], result.info["model"], result.info["effort"]) == ("clear", coach.FAST_MODEL, None)
+
+
+def test_a_close_spot_goes_to_the_strong_model_with_more_reasoning():
+    s = close_spot()
+    route = coach.pick_route(s)
+    assert route.kind == "close" and route.gap_bb < 1 and route.models == (coach.MODEL, coach.FAST_MODEL)
+    result, (strong, fast) = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
+    assert result.status == "passed" and fast.calls == []
+    assert {c["effort"] for c in strong.calls} == {"high"}
+    record = result.record()
+    assert (record["route"], record["model"], record["effort"], record["gap_bb"]) == ("close", coach.MODEL, "high", route.gap_bb)
+
+
+def test_model_errors_move_to_the_other_model():
+    s = close_spot()
     down = [RuntimeError("429 RESOURCE_EXHAUSTED")] * 3
-    result, (main, fallback) = run(s, down, fallback_steps=[READ_ACTIONS, READ_SPOT, good_answer(s)])
-    assert result.status == "passed" and len(main.calls) == 3 and len(fallback.calls) == 3
+    result, (strong, fast) = run(s, down, other_steps=[READ_ACTIONS, READ_SPOT, answer(s)])
+    assert result.status == "passed" and len(strong.calls) == 3 and len(fast.calls) == 3
+    assert {c["effort"] for c in fast.calls} == {None}  # the extra reasoning is only for the strong model
+    assert (result.info["model"], result.info["effort"]) == (coach.FAST_MODEL, None)
 
 
-def test_everything_down_still_gives_the_best_move(table):
-    s = spot.build(table, samples=500)
-    down = [RuntimeError("429 RESOURCE_EXHAUSTED")] * 3
-    result, _ = run(s, down, fallback_steps=[RuntimeError("503")])
-    assert result.status == "template" and "503" in result.error
-    assert result.advice.move == s.best["move"]
-    # The template's own numbers pass the number check against the tables it read.
-    ledger = coach.Ledger(s.con)
-    ledger.run("SELECT ev_bb, raise_to_bb FROM actions")
-    ledger.run("SELECT equity_pct FROM spot")
-    assert coach.flow_guard.unsourced_numbers(result.advice.text(), ledger) == []
+def test_everything_down_still_gives_the_best_move():
+    s = clear_spot()
+    result, _ = run(s, [RuntimeError("429 RESOURCE_EXHAUSTED")] * 3, other_steps=[RuntimeError("503")])
+    assert result.status == "template" and result.error == "RuntimeError: 503"
+    assert result.move == "call" and result.headline.endswith(": call.")
+    assert [c.text for c in result.claims] == ["It gains 20 BB compared with folding.",
+                                              "Your chance to win at showdown is 100%."]
 
 
-def test_a_spelled_out_number_is_blocked_and_every_turn_is_logged(table, tmp_path, monkeypatch):
-    import json
+def test_the_coach_can_be_switched_off(monkeypatch):
+    monkeypatch.setenv("COACH", "off")
+    s = clear_spot()
+    result, (fast, strong) = run(s, [])
+    assert result.status == "template" and fast.calls == strong.calls == []
+    assert result.record()["model_requests"] == 0
+
+
+def test_every_turn_is_logged(tmp_path, monkeypatch):
     monkeypatch.setenv("COACH_LOG", str(tmp_path / "turns.jsonl"))
-    s = spot.build(table, samples=500)
-    spelled = dict(good_answer(s), reasons=["You win about sixty percent of the time."])
-    result, _ = run(s, [READ_ACTIONS, READ_SPOT, spelled, good_answer(s)])
+    s = clear_spot()
+    spelled = claim("Calling gains twenty BB, which is 20 BB.", 20.0, "actions", "ev_bb", "q1.r1")
+    result, _ = run(s, [READ_ACTIONS, READ_SPOT, answer(s, spelled), answer(s)])
     assert result.status == "retried"
-    run(s, [RuntimeError("down")] * 3, fallback_steps=[RuntimeError("down")])
+    run(s, [RuntimeError("down")] * 3, other_steps=[RuntimeError("down")])
     first, second = [json.loads(line) for line in (tmp_path / "turns.jsonl").read_text().splitlines()]
     assert first["first_draft_reasons"] == ["spelled_number"] and first["spelled_numbers_caught"] == 1
-    assert second["template"] and not second["first_draft_blocked"] and second["refused_queries"] == 0
+    assert first["model"] == coach.FAST_MODEL and first["route"] == "clear"
+    assert second["template"] and not second["first_draft_blocked"] and second["model"] is None
