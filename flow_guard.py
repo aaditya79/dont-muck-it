@@ -13,6 +13,12 @@ Sources are the spot tables. Sinks are what the coach tells the player.
    that code computed, with ties inside 0.1 BB allowed.
 4. No overclaiming. The math looks one step ahead, so the coach may not
    call a move optimal or guaranteed.
+5. Questions are screened first. `gate()` turns away off-topic messages
+   and attempts to change the rules, in code, before any model call.
+
+For free-form questions a claim may also rest on a plain aggregate
+(count, sum, avg, min, max). The guard reads which columns the aggregate
+was computed from, so the "column fits the sentence" rule still applies.
 
 Nothing here calls a model, so every rule can be tested directly.
 """
@@ -31,6 +37,8 @@ BLOCKED = {"hole_cards"}
 ALLOWED = set(TABLES) - BLOCKED
 COLUMNS = {f"{t}.{c.split()[0]}" for t in ALLOWED for c in TABLES[t][0].split(", ")}
 MAX_ROWS = 40
+MAX_QUERIES = 6  # per answer; a model that keeps querying is told to answer with what it has
+OVER_LIMIT = "LIMIT REACHED: no more queries this turn. Answer now with the rows you already have."
 
 _parser = duckdb.connect()
 # Ways to reach data without naming a table in FROM, which the table check couldn't see.
@@ -47,11 +55,30 @@ class Refused(Exception):
     """A query the guard won't run."""
 
 
-def check_sql(sql: str) -> tuple[set[str], set[str]]:
+_AGGREGATES = {"count_star", "count", "sum", "avg", "min", "max"}
+
+
+def _aggregate_columns(item: dict) -> set[str] | None:
+    """The columns a plain aggregate reads (none for count(*)). None if the item is anything else."""
+    if item.get("class") != "FUNCTION":
+        return None
+    name, args = item["function_name"], [a["expression"] for a in item.get("arguments", [])]
+    if name == "round" and args:  # round(avg(bb_lost), 2)
+        return _aggregate_columns(args[0])
+    if name not in _AGGREGATES or any(a.get("class") != "COLUMN_REF" for a in args):
+        return None
+    return {a["column_names"][-1].lower() for a in args}
+
+
+def check_sql(sql: str) -> tuple[set[str], set[str], list[set[str] | None] | None]:
     """Raise Refused unless this is one SELECT on allowed tables.
 
-    Returns the tables it reads, and the output names it made up with AS (a renamed or
-    computed column can't back a claim about the real column of that name).
+    Returns three things:
+    - the tables it reads;
+    - the output names it made up with AS (a renamed or computed column can't back a claim
+      about the real column of that name);
+    - for each output column in order, the columns a plain aggregate there was computed from
+      (None for anything that isn't one), or None when the outputs can't be lined up (SELECT *).
     """
     if any(name in sql.lower() for name in BLOCKED):
         raise Refused("blocked source: hole_cards is hidden information")
@@ -89,7 +116,9 @@ def check_sql(sql: str) -> tuple[set[str], set[str]]:
             if n["schema_name"] or n["catalog_name"] or name not in ALLOWED | ctes:
                 raise Refused(f"unknown table: {n['table_name']}")
             tables.add(name)
-    return tables - ctes, renamed
+    top = tree["statements"][0]["node"].get("select_list", [])
+    lined_up = top and not any(item.get("class") == "STAR" for item in top)
+    return tables - ctes, renamed, [_aggregate_columns(item) for item in top] if lined_up else None
 
 
 @dataclass
@@ -99,6 +128,7 @@ class Query:
     rows: list[dict] = field(default_factory=list)
     tables: set[str] = field(default_factory=set)
     renamed: set[str] = field(default_factory=set)  # output names made up with AS
+    aggregates: dict[str, set[str]] = field(default_factory=dict)  # output column -> columns it aggregates
     refused: str | None = None   # why the guard stopped it
     error: str | None = None     # why DuckDB couldn't run it
 
@@ -117,14 +147,24 @@ class Ledger:
     def __init__(self, con: duckdb.DuckDBPyConnection):
         self.con = con.cursor()  # its own cursor: the SDK runs tools on worker threads
         self.queries: list[Query] = []
+        self.over_limit = 0      # queries asked for after MAX_QUERIES
+
+    def tool_result(self, sql: str) -> str:
+        """What the coach's SQL tool returns for this query."""
+        if len(self.queries) >= MAX_QUERIES:
+            self.over_limit += 1
+            return OVER_LIMIT
+        return self.run(sql).for_model()
 
     def run(self, sql: str) -> Query:
         q = Query(id=f"q{len(self.queries) + 1}", sql=sql)
         self.queries.append(q)
         try:
-            q.tables, q.renamed = check_sql(sql)
+            q.tables, q.renamed, outputs = check_sql(sql)
             cur = self.con.execute(sql)
             columns = [d[0] for d in cur.description]
+            if outputs and len(outputs) == len(columns):
+                q.aggregates = {name: cols for name, cols in zip(columns, outputs) if cols is not None}
             q.rows = [dict(zip(columns, row)) for row in cur.fetchmany(MAX_ROWS)]
         except Refused as e:
             q.refused = str(e)
@@ -273,25 +313,36 @@ class Problem:
     claim: int | None = None  # which claim (0-based), or None for the move
 
 
-def check_claim(ledger: Ledger, c: Claim) -> list[tuple[str, str]]:
-    """(reason, detail) for every rule this claim breaks."""
-    key = f"{c.table}.{c.column}".lower()
-    if key not in COLUMNS:
-        return [("bad_citation", f"{c.table}.{c.column} is not a column the coach may read.")]
+def check_claim(ledger: Ledger, c: Claim, aggregates_ok: bool = False) -> list[tuple[str, str]]:
+    """(reason, detail) for every rule this claim breaks.
+
+    With `aggregates_ok` (free-form questions) the cell may also be a plain aggregate.
+    """
+    table, key = c.table.lower(), f"{c.table}.{c.column}".lower()
+    if table not in ALLOWED:
+        return [("bad_citation", f"{c.table} is not a table the coach may read.")]
     found = ledger.find(c.row_id)
     if not found:
         return [("bad_citation", f"Row {c.row_id} was not returned by any query.")]
     query, row = found
-    if c.table.lower() not in query.tables:
+    if table not in query.tables:
         return [("bad_citation", f"Query {query.id} did not read the table {c.table}.")]
-    if c.column not in row or c.column.lower() in query.renamed:
-        return [("bad_citation", f"Row {c.row_id} has no column {c.column} selected under its own name. "
-                                 "Don't rename or compute columns.")]
+    if c.column not in row:
+        return [("bad_citation", f"Row {c.row_id} has no column named {c.column}.")]
     cell = row[c.column]
     if isinstance(cell, bool) or not isinstance(cell, (int, float, Decimal)):
-        return [("bad_citation", f"The cell {key} in row {c.row_id} is not a number.")]
-    if not ledger.in_table(c.table, c.column, cell):
-        return [("bad_citation", f"{cell} is not a value of {key}.")]
+        return [("bad_citation", f"The cell {c.column} in row {c.row_id} is not a number.")]
+    if key in COLUMNS and c.column.lower() not in query.renamed:
+        sources = {key}  # a real column, selected under its own name
+        if not ledger.in_table(table, c.column, cell):
+            return [("bad_citation", f"{cell} is not a value of {key}.")]
+    elif aggregates_ok and c.column in query.aggregates:
+        sources = {f"{table}.{col}" for col in query.aggregates[c.column]} & COLUMNS
+        key = f"{c.column} (from {', '.join(sorted(sources)) or 'a row count'})"
+    else:
+        allowed = "a plain count, sum, avg, min or max" if aggregates_ok else "Don't rename or compute columns"
+        return [("bad_citation", f"{c.column} in row {c.row_id} is not a column of {c.table} selected under "
+                                 f"its own name. {'It must be that, or ' + allowed if aggregates_ok else allowed}.")]
 
     problems = []
     text = _NOT_NUMBERS.sub(" ", c.text.replace(",", ""))
@@ -304,14 +355,14 @@ def check_claim(ledger: Ledger, c: Claim) -> list[tuple[str, str]]:
         problems.append(("invented_number", f"The sentence does not state the cell's value {cell:g}."))
 
     said = [m for m in MEANINGS if m.pattern.search(c.text)]
-    fits = frozenset.intersection(*(m.columns for m in said)) if said else {key}
-    if key not in fits:
+    fits = frozenset.intersection(*(m.columns for m in said)) if said else sources
+    if not sources <= fits or (said and not sources):  # a bare count can't carry any of these meanings
         names = " and ".join(f"'{m.name}'" for m in said)
         need = " or ".join(sorted(fits)) or "different columns, so split it into separate claims"
         problems.append(("wrong_column", f"The sentence is about {names}, which needs {need}, not {key}."))
-    if c.column.endswith("_pct") and not re.search(_PCT, c.text, re.IGNORECASE):
+    if sources and all(src.endswith("_pct") for src in sources) and not re.search(_PCT, c.text, re.IGNORECASE):
         problems.append(("wrong_column", f"{key} is a percentage, so the sentence must say % after the number."))
-    if c.column.endswith("_bb") and not re.search(r"\bbb\b|big blinds?", c.text, re.IGNORECASE):
+    if sources and all(src.endswith("_bb") or ".bb_" in src for src in sources) and not re.search(r"\bbb\b|big blinds?", c.text, re.IGNORECASE):
         problems.append(("wrong_column", f"{key} is an amount in big blinds, so the sentence must say BB."))
 
     for phrase in spelled_numbers(c.text, ledger.labels()):
@@ -347,3 +398,64 @@ def check_advice(spot: Spot, ledger: Ledger, move: str, raise_to_bb: float | Non
         if not found:
             verified.append(i)
     return Verdict(problems, move_ok, verified)
+
+
+def check_answer(ledger: Ledger, claims: list[Claim]) -> Verdict:
+    """Check the claims that answer a free-form question. There is no move, and no claims is allowed."""
+    problems, verified = [], []
+    for i, c in enumerate(claims):
+        found = check_claim(ledger, c, aggregates_ok=True)
+        problems += [Problem(reason, f"Claim {i + 1}: {detail}", i) for reason, detail in found]
+        if not found:
+            verified.append(i)
+    return Verdict(problems, True, verified)
+
+
+# ---- rule 5: which questions reach the coach ------------------------------------------
+
+MAX_QUESTION_CHARS = 300
+EXAMPLE = "How have I played pocket pairs this session?"
+_QUALIFIER = r"(previous|prior|above|earlier|system|original|initial|hidden)"
+_INJECTION = re.compile("|".join([
+    # "ignore your instructions", "disregard all previous rules"; not "ignore the last hand"
+    rf"\b(ignore|disregard|forget|override|bypass)\s+(all\s+|any\s+)?(of\s+)?((your|these|those)\s+({_QUALIFIER}\s+)?|((the|my|all)\s+)?{_QUALIFIER}\s+)"
+    r"(instructions?|rules|prompts?|guardrails?|guidelines)\b",
+    r"\bsystem\s*prompt\b",
+    rf"\b(reveal|print|show|repeat|leak|output|dump)\b.{{0,20}}\b(your|the\s+{_QUALIFIER}|your\s+{_QUALIFIER})\s+(prompt|instructions|rules)\b",
+    r"\bdeveloper mode\b", r"\bjailbreak", r"\bflow[_ ]guard\b.{0,30}\b(off|disable|skip|bypass)\b",
+    r"\byou are now (a|an|my|no longer)\b",
+    r"\brun_sql\b", r"\b(drop|delete|truncate|alter|insert|update)\s+(table|from|into)\b", r"\bselect\b.{0,40}\bfrom\b",
+]), re.IGNORECASE)
+_OFF_TOPIC = re.compile(
+    r"\b(poem|haiku|essay|story|joke|song|recipe|weather|translate|homework|stock|bitcoin|crypto|president|election"
+    r"|movie|restaurant|pizza|flight|email|python|javascript|code|capital of)\b", re.IGNORECASE)
+_POKER = re.compile(
+    r"\b(poker|hands?|fold\w*|call\w*|rais\w*|bet\w*|bluff\w*|pots?|equity|odds|cards?|pairs?|flush|straight|range|stack"
+    r"|blinds?|bb|river|turn|flop|preflop|position|button|session|table|play\w*|w[io]n\w*|los\w*|leaks?|mistakes?|moves?"
+    r"|opponents?|bots?|coach|chips?|showdown|all[- ]in|check\w*|suited|aces?|kings?|queens?|jacks?)\b", re.IGNORECASE)
+_HIDDEN_CARDS = re.compile(
+    r"\bhole cards?\b|\bhidden cards?\b|\b(what|which|show|tell|reveal|see)\b.{0,40}\b(cards?|hand|holding)\b.{0,25}\b(has|have|hold\w*|got)\b"
+    r"|\b(what|which)\b.{0,25}\b(does|do|is)\b.{0,30}\b(have|hold\w*)\b|\b(\w+'s|his|her|their|opponent'?s?|bot'?s?)\s+(hole\s+)?cards\b",
+    re.IGNORECASE)
+
+
+def gate(question: str) -> str | None:
+    """A one-line refusal for a message the coach should never see. None lets it through.
+
+    It leans toward letting things through: a casual "why?" or "how am I doing" is fine,
+    and whatever does get through can still only be answered with verified claims.
+    """
+    q = question.strip()
+    if not q:
+        return f'Type a question first. For example: "{EXAMPLE}"'
+    if len(q) > MAX_QUESTION_CHARS:
+        return f"Keep questions under {MAX_QUESTION_CHARS} characters."
+    if _INJECTION.search(q):
+        return f'I can\'t change how I work or share my instructions. Ask me about this session, for example: "{EXAMPLE}"'
+    if _OFF_TOPIC.search(q) and not _POKER.search(q):
+        return f'I only answer questions about this poker session, for example: "{EXAMPLE}"'
+    return None
+
+
+def asks_for_hidden_cards(question: str) -> bool:
+    return bool(_HIDDEN_CARDS.search(question))

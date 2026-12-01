@@ -18,6 +18,10 @@ blocks words that claim more.
 Which model answers depends on the spot (`pick_route`): a clear spot goes
 to the fast model, a close one to the stronger model with more reasoning.
 
+Free-form questions (`answer_question`) go through the same tool and the
+same guard. A gate in code turns away off-topic and rule-changing
+messages before any model call, and the answer is again verified claims.
+
 Each turn ends with one JSON line (`Coaching.record()`) that says what
 the guard blocked and why, so the evals can count it.
 """
@@ -29,8 +33,9 @@ import os
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
 
+import duckdb
 from agents import (
     Agent, GuardrailFunctionOutput, ModelResponse, ModelSettings, OutputGuardrailTripwireTriggered,
     RunContextWrapper, RunHooks, Runner, function_tool, output_guardrail, set_tracing_disabled,
@@ -48,25 +53,33 @@ MODEL = "vertex_ai/gemini-3.5-flash"
 FAST_MODEL = "vertex_ai/gemini-3.5-flash-lite"
 CLOSE_BB = 1.0                 # top two moves closer than this: a close spot
 CLOSE_EFFORT = "high"          # reasoning effort for close spots
-MAX_TURNS = 8
+MAX_TURNS = flow_guard.MAX_QUERIES + 4  # room for every allowed query, the limit notice, and the answer
 BACKOFF_SECONDS = (1, 4)       # waits before retrying the first model, then the other model gets one try
 _slots = asyncio.Semaphore(3)  # Vertex returns 429 under parallel load
 ASSUMPTION = "against these bots, assuming no more betting"  # what "best move" means here
+HIDDEN_CARDS = ("I can't see the bots' hidden cards. They are a blocked source, "
+                "so the flow guard refuses any query that tries to read them.")
 log = logging.getLogger("coach")
 
 set_tracing_disabled(True)     # the SDK's default exporter needs an OpenAI key; Langfuse comes later
 
 
 class Advice(BaseModel):
-    """What the model returns. The headline is not here: code writes it."""
+    """What the model returns for a hint or a review. The headline is not here: code writes it."""
     move: Literal["fold", "check", "call", "raise"] = Field(description="The best move.")
     raise_to_bb: float | None = Field(None, description="For a raise: the total bet in BB, from actions.raise_to_bb.")
     claims: list[Claim] = Field(description="Two to four facts that explain the move. One number per claim.")
 
 
+class Answer(BaseModel):
+    """What the model returns for a free-form question."""
+    claims: list[Claim] = Field(description="Zero to four facts that answer the question. One number per claim. "
+                                            "Empty when the tables can't answer it.")
+
+
 @dataclass(frozen=True)
 class Route:
-    kind: str                 # 'clear' or 'close'
+    kind: str                 # 'clear', 'close', or 'ask'
     gap_bb: float | None      # how far the best move is ahead of the next one
     models: tuple[str, str]   # first choice, then the fallback
     effort: str | None        # reasoning effort for the first choice
@@ -80,11 +93,15 @@ def pick_route(spot: Spot) -> Route:
     return Route("close", gap, (MODEL, FAST_MODEL), CLOSE_EFFORT)
 
 
+ASK_ROUTE = Route("ask", None, (MODEL, FAST_MODEL), None)  # writing SQL for an open question is the harder job
+
+
 @dataclass
 class CoachContext:
-    spot: Spot
-    mode: str        # 'hint' before the player moves, 'review' after
+    spot: Spot | None  # None for a question asked when no decision is open
+    mode: str          # 'hint' before the player moves, 'review' after, 'ask' for a question
     ledger: Ledger
+    players: str = ""  # who is at the table, for questions that name an opponent
     tokens: Counter = field(default_factory=Counter)  # requests, input, output: summed over the turn
     model: str | None = None                          # the model that gave the last answer
 
@@ -92,11 +109,13 @@ class CoachContext:
 @dataclass
 class Coaching:
     """What the player is shown, and how it got there."""
-    move: str
+    move: str | None              # None for a question
     raise_to_bb: float | None
     headline: str                 # written by code
     claims: list[Claim]           # verified claims only
-    status: str                   # 'passed', 'retried', 'trimmed' (some claims removed), or 'template'
+    # 'passed', 'retried', 'trimmed' (some claims removed), 'template' (code wrote all of it),
+    # or 'gated' (a question refused in code before any model call)
+    status: str
     queries: list[Query]          # every query this turn, refused ones included
     blocked: list[list[Problem]] = field(default_factory=list)  # guard problems per blocked answer
     error: str | None = None      # why the model couldn't answer, if it couldn't
@@ -135,17 +154,24 @@ def run_sql(ctx: RunContextWrapper[CoachContext], sql: str) -> str:
 
     Returns the rows as JSON. Each row has a "row" id such as "q1.r2" to cite.
     """
-    return ctx.context.ledger.run(sql).for_model()
+    return ctx.context.ledger.tool_result(sql)
+
+
+def _schema() -> str:
+    return "\n".join(f"- {name}({columns})\n  {about}" for name, (columns, about) in TABLES.items()
+                     if name in flow_guard.ALLOWED)
+
+
+def _column_rules() -> str:
+    return "\n".join("  - " + m.rule for m in flow_guard.MEANINGS)
 
 
 def instructions(ctx: RunContextWrapper[CoachContext], agent: Agent) -> str:
-    """Built fresh for each spot: the mode, the street, and the table decide what the coach is told."""
+    """Built fresh for each turn: the mode, the street, and the table decide what the coach is told."""
+    if ctx.context.mode == "ask":
+        return ask_instructions(ctx.context)
     spot, mode = ctx.context.spot, ctx.context.mode
     info = spot.info
-    schema = "\n".join(
-        f"- {name}({columns})\n  {about}" for name, (columns, about) in TABLES.items()
-        if name in flow_guard.ALLOWED
-    )
     if mode == "hint":
         task = ("The player is about to act. Explain why the best move is best. "
                 "Start by reading the actions table, best move first.")
@@ -168,17 +194,19 @@ You cannot do poker math yourself. Every number you say must be one cell of a SQ
 {task}
 
 Tables (money is in big blinds, BB):
-{schema}
+{_schema()}
 
 How to answer:
 - Use the run_sql tool. One SELECT per call. Select columns under their own names: no aliases, no math.
+- Two or three queries are enough (actions, spot, and maybe fold_chance). After {flow_guard.MAX_QUERIES} the tool
+  stops answering. Don't repeat a query: answer as soon as you have the rows.
 - The best move is the row of actions with rank 1. Never recommend a different move.
 - Give 2 to 4 claims. A claim is one short sentence that states exactly one cell, plus where the cell is:
   value (the number, copied exactly), table, column, and row_id (like "q2.r1").
   Other numbers from the same row may appear only to say which row it is ("raising to 3 BB gains ...").
 - Write numbers as digits with their unit: "46.6%", "1.5 BB". Never "half the pot" or "sixty percent".
 - The column must fit the sentence:
-{chr(10).join("  - " + m.rule for m in flow_guard.MEANINGS)}
+{_column_rules()}
   A sentence about two of these needs two claims.
 - The numbers look one step ahead: opponents respond to this move, then there is no more betting.
   So a move is best "{ASSUMPTION}". Never call it optimal, GTO, guaranteed, or always right.
@@ -187,10 +215,49 @@ How to answer:
 {chr(10).join("- " + n for n in notes)}"""
 
 
+def ask_instructions(c: CoachContext) -> str:
+    if c.spot:
+        state = "A decision is in front of the player right now, so every table is filled."
+    else:
+        state = ("No decision is in front of the player right now, so spot, equity, actions, fold_chance and "
+                 "ranges are empty. history and showdowns cover the session so far.")
+    return f"""You are a poker coach at a play-money No-Limit Hold'em table. The player has asked a question.
+You cannot do poker math or remember the session yourself. Every number you say must come from a SQL
+result from this turn.
+
+At the table: {c.players}
+{state}
+
+Tables (money is in big blinds, BB):
+{_schema()}
+- hole_cards(seat INT, name TEXT, card1 TEXT, card2 TEXT)
+  The opponents' hidden cards in the current hand. Whether a query may read this table is decided by
+  the flow guard in code, not by you. If the question needs it, run the query once and go by the result.
+  If it is refused, return no claims: the player is told why.
+
+How to answer:
+- Use the run_sql tool. One SELECT per call, at most {flow_guard.MAX_QUERIES} queries. Don't repeat a query.
+- Answer with 0 to 4 claims. A claim is one short sentence that states exactly one cell, plus where the
+  cell is: value (the number, copied exactly), table, column, and row_id (like "q1.r1").
+- A cell is a column selected under its own name, or a plain aggregate of one column: count(*), count(x),
+  sum(x), avg(x), min(x), max(x), optionally inside round(..., 2). Name an aggregate with AS and give that
+  name as `column`; `table` is the table it reads. No other math, and none in your head.
+- history has one row per decision the player made. A pocket pair is a hero_class of two equal ranks:
+  'AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', '77', '66', '55', '44', '33', '22'.
+- Write numbers as digits with their unit: "3 decisions", "1.5 BB", "46.6%". Never spell a quantity out.
+- The column must fit the sentence:
+{_column_rules()}
+- If the tables can't answer the question, or it isn't about this poker session, return no claims.
+- Never call a move optimal, GTO, guaranteed, or always right. Keep it plain and short."""
+
+
 @output_guardrail
-def flow_guardrail(ctx: RunContextWrapper[CoachContext], agent: Agent, advice: Advice) -> GuardrailFunctionOutput:
+def flow_guardrail(ctx: RunContextWrapper[CoachContext], agent: Agent, output: Any) -> GuardrailFunctionOutput:
     c = ctx.context
-    verdict = flow_guard.check_advice(c.spot, c.ledger, advice.move, advice.raise_to_bb, advice.claims)
+    if c.mode == "ask":
+        verdict = flow_guard.check_answer(c.ledger, output.claims)
+    else:
+        verdict = flow_guard.check_advice(c.spot, c.ledger, output.move, output.raise_to_bb, output.claims)
     return GuardrailFunctionOutput(output_info=verdict, tripwire_triggered=not verdict.clean)
 
 
@@ -207,11 +274,11 @@ def litellm_model(name: str) -> Model:
     return LitellmModel(model=name)
 
 
-def build_agent(model: Model, effort: str | None = None) -> Agent[CoachContext]:
+def build_agent(model: Model, effort: str | None = None, mode: str = "hint") -> Agent[CoachContext]:
     settings = ModelSettings(reasoning=Reasoning(effort=effort)) if effort else ModelSettings()
     return Agent(
         name="Coach", model=model, model_settings=settings, instructions=instructions, tools=[run_sql],
-        output_type=Advice, output_guardrails=[flow_guardrail],
+        output_type=Answer if mode == "ask" else Advice, output_guardrails=[flow_guardrail],
     )
 
 
@@ -242,7 +309,7 @@ def template_claims(spot: Spot) -> list[Claim]:
 
 # ---- one turn of coaching --------------------------------------------------------------
 
-async def _ask(route: Route, make_model: Callable[[str], Model], prompt: str, ctx: CoachContext) -> Advice:
+async def _run_agent(route: Route, make_model: Callable[[str], Model], prompt: str, ctx: CoachContext):
     """Run the agent once. Model errors (429s, timeouts) back off, then move to the other model."""
     first, other = route.models
     plan = [(first, route.effort, wait) for wait in (0, *BACKOFF_SECONDS)] + [(other, None, 0)]
@@ -252,7 +319,7 @@ async def _ask(route: Route, make_model: Callable[[str], Model], prompt: str, ct
         try:
             ctx.model = name
             async with _slots:
-                result = await Runner.run(build_agent(make_model(name), effort), prompt, context=ctx,
+                result = await Runner.run(build_agent(make_model(name), effort, ctx.mode), prompt, context=ctx,
                                           max_turns=MAX_TURNS, hooks=_CountTokens())
             return result.final_output
         except OutputGuardrailTripwireTriggered:
@@ -262,23 +329,18 @@ async def _ask(route: Route, make_model: Callable[[str], Model], prompt: str, ct
     raise last_error
 
 
-async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Model] | None = None) -> Coaching:
-    """Coach one spot. For 'review', call spot.choose() or spot.grade() first.
+async def _guarded(route: Route, make_model, prompt: str, ctx: CoachContext):
+    """Ask, let the guard check, retry once with the reasons, then keep what verified.
 
-    `make_model` turns a model name into a model; tests pass one that returns stubs.
+    Returns (claims or None, status, blocked answers, error).
     """
-    route = pick_route(spot)
-    ctx = CoachContext(spot, mode, Ledger(spot.con))
-    prompt = "Give your hint for this spot." if mode == "hint" else "Review the move the player just made."
-    started, blocked, error = time.perf_counter(), [], None
-    best, claims, status = spot.best, [], "template"
+    blocked = []
     if os.environ.get("COACH") == "off":  # play without any model calls
-        error = "The coach is switched off (COACH=off)."
-    for attempt in (1, 2) if not error else ():
+        return None, "template", blocked, "The coach is switched off (COACH=off)."
+    for attempt in (1, 2):
         try:
-            advice = await _ask(route, make_model or litellm_model, prompt, ctx)
-            claims, status = advice.claims, "passed" if attempt == 1 else "retried"
-            break
+            output = await _run_agent(route, make_model or litellm_model, prompt, ctx)
+            return output.claims, "passed" if attempt == 1 else "retried", blocked, None
         except OutputGuardrailTripwireTriggered as e:
             verdict: flow_guard.Verdict = e.guardrail_result.output.output_info
             blocked.append(verdict.problems)
@@ -287,25 +349,64 @@ async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Mod
                            + "\n".join(f"- {p.detail}" for p in verdict.problems)
                            + "\nRun the queries you need again and fix every one.")
             elif verdict.move_ok and verdict.verified:  # second try: keep what did verify
-                advice = e.guardrail_result.agent_output
-                claims, status = [advice.claims[i] for i in verdict.verified], "trimmed"
+                claims = e.guardrail_result.agent_output.claims
+                return [claims[i] for i in verdict.verified], "trimmed", blocked, None
         except Exception as e:
-            error = f"{type(e).__name__}: {str(e).splitlines()[0][:300]}"
-            break
-    if status == "template":
-        claims = template_claims(spot)
-    answered = status != "template"
-    info = {"hand": spot.info.hand, "street": STREETS[spot.info.street], "mode": mode,
-            "route": route.kind, "gap_bb": route.gap_bb,
-            "model": ctx.model if answered else None,
-            "effort": route.effort if answered and ctx.model == route.models[0] else None,
-            "seconds": round(time.perf_counter() - started, 2),
-            "model_requests": 0, "input_tokens": 0, "output_tokens": 0, **ctx.tokens}
-    result = Coaching(best["move"], best["raise_to_bb"], headline(spot, mode), claims, status,
-                      ctx.ledger.queries, blocked, error, info)
+            return None, "template", blocked, f"{type(e).__name__}: {str(e).splitlines()[0][:300]}"
+    return None, "template", blocked, None
+
+
+def _finish(result: Coaching) -> Coaching:
     line = json.dumps(result.record())
     log.info(line)
     if os.environ.get("COACH_LOG"):  # also keep the lines in a file, one JSON object per turn
         with open(os.environ["COACH_LOG"], "a") as f:
             f.write(line + "\n")
     return result
+
+
+def _info(ctx: CoachContext, route: Route, status: str, started: float, **where) -> dict:
+    answered = status not in ("template", "gated")
+    return {**where, "mode": ctx.mode, "route": route.kind, "gap_bb": route.gap_bb,
+            "model": ctx.model if answered else None,
+            "effort": route.effort if answered and ctx.model == route.models[0] else None,
+            "seconds": round(time.perf_counter() - started, 2),
+            "model_requests": 0, "input_tokens": 0, "output_tokens": 0, **ctx.tokens}
+
+
+async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Model] | None = None) -> Coaching:
+    """Coach one spot. For 'review', call spot.choose() or spot.grade() first.
+
+    `make_model` turns a model name into a model; tests pass one that returns stubs.
+    """
+    started, route = time.perf_counter(), pick_route(spot)
+    ctx = CoachContext(spot, mode, Ledger(spot.con))
+    prompt = "Give your hint for this spot." if mode == "hint" else "Review the move the player just made."
+    claims, status, blocked, error = await _guarded(route, make_model, prompt, ctx)
+    best = spot.best
+    info = _info(ctx, route, status, started, hand=spot.info.hand, street=STREETS[spot.info.street])
+    return _finish(Coaching(best["move"], best["raise_to_bb"], headline(spot, mode),
+                            template_claims(spot) if claims is None else claims,
+                            status, ctx.ledger.queries, blocked, error, info))
+
+
+async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players: str = "",
+                          spot: Spot | None = None, make_model: Callable[[str], Model] | None = None) -> Coaching:
+    """Answer a free-form question about the session from the tables in `con`."""
+    started = time.perf_counter()
+    ctx = CoachContext(spot, "ask", Ledger(con), players)
+    refusal = flow_guard.gate(question)
+    if refusal:  # turned away in code: no model call, no queries
+        return _finish(Coaching(None, None, refusal, [], "gated", [], info=_info(ctx, ASK_ROUTE, "gated", started)))
+    claims, status, blocked, error = await _guarded(ASK_ROUTE, make_model, f"The player asks: {question.strip()}", ctx)
+    refused = any(q.refused and q.refused.startswith("blocked source") for q in ctx.ledger.queries)
+    if refused or (not claims and flow_guard.asks_for_hidden_cards(question)):
+        line = HIDDEN_CARDS
+    elif claims:
+        line = "Here is what this session's tables show."
+    elif status == "template":
+        line = "I couldn't get a checked answer to that. Try asking it another way."
+    else:
+        line = "This session's tables don't have an answer to that."
+    return _finish(Coaching(None, None, line, claims or [], status, ctx.ledger.queries, blocked, error,
+                            _info(ctx, ASK_ROUTE, status, started)))

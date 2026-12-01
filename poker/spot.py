@@ -295,11 +295,7 @@ class Spot:
         self.scenarios = deal_scenarios(info, samples, rng)
         self.actions = [self._score(m) for m in candidate_moves(info)]
         self._rank_actions()
-        self.con = duckdb.connect()
-        for name, (columns, _) in TABLES.items():
-            self.con.execute(f"CREATE TABLE {name} ({columns})")
-        self.con.execute("SET enable_external_access = false")  # no reading files or URLs from SQL
-        self.con.execute("SET lock_configuration = true")
+        self.con = new_database()
         self._write("spot", [self._spot_row()])
         self._write("equity", self._equity_rows())
         self._write("actions", self.actions)
@@ -432,11 +428,52 @@ class Spot:
         return rows
 
     def _write(self, table: str, rows: list[dict]) -> None:
-        columns = [c.split()[0] for c in TABLES[table][0].split(", ")]
-        self.con.execute(f"DELETE FROM {table}")
-        if rows:
-            marks = ", ".join("?" * len(columns))
-            self.con.executemany(f"INSERT INTO {table} VALUES ({marks})", [[r[c] for c in columns] for r in rows])
+        write_rows(self.con, table, rows)
+
+
+# ---- the database ------------------------------------------------------------------
+
+def new_database() -> duckdb.DuckDBPyConnection:
+    """An in-memory database with every table, empty, and no way out to files or URLs."""
+    con = duckdb.connect()
+    for name, (columns, _) in TABLES.items():
+        con.execute(f"CREATE TABLE {name} ({columns})")
+    con.execute("SET enable_external_access = false")
+    con.execute("SET lock_configuration = true")
+    return con
+
+
+def write_rows(con: duckdb.DuckDBPyConnection, table: str, rows: list[dict]) -> None:
+    """Replace a table's rows."""
+    columns = [c.split()[0] for c in TABLES[table][0].split(", ")]
+    con.execute(f"DELETE FROM {table}")
+    if rows:
+        marks = ", ".join("?" * len(columns))
+        con.executemany(f"INSERT INTO {table} VALUES ({marks})", [[r[c] for c in columns] for r in rows])
+
+
+def write_session(con: duckdb.DuckDBPyConnection, table: Table, decisions: list[Decision]) -> None:
+    """Fill the tables that describe the session so far: history, showdowns, and the blocked hole_cards."""
+    results = {h.number: h.result for h in table.history if h.result}
+    write_rows(con, "history", [
+        {**vars(d), "hand_result_bb": bb(results[d.hand]["payoffs"][HUMAN]) if d.hand in results else None}
+        for d in decisions
+    ])
+    write_rows(con, "showdowns", [  # only finished hands have a result, so live cards can't land here
+        {"hand": n, "seat": seat, "name": table.seats[seat].name, "cards": " ".join(cards)}
+        for n, result in results.items() for seat, cards in result["shown"].items()
+    ])
+    write_rows(con, "hole_cards", [
+        {"seat": seat, "name": table.seats[seat].name, "card1": cards[0], "card2": cards[1]}
+        for seat, cards in (table.hand.hole.items() if table.hand else ()) if seat != HUMAN
+    ])
+
+
+def session_database(table: Table, decisions: list[Decision]) -> duckdb.DuckDBPyConnection:
+    """For questions asked when there is no decision to solve: the session tables only."""
+    con = new_database()
+    write_session(con, table, decisions)
+    return con
 
 
 # ---- from a live table -------------------------------------------------------------
@@ -482,17 +519,5 @@ def read_table(table: Table, assumed_styles: dict[int, str] | None = None) -> Sp
 def build(table: Table, decisions: list[Decision] = (), samples: int = SAMPLES) -> Spot:
     """Solve the human's current decision and fill every table, history included."""
     spot = Spot(read_table(table), samples=samples)
-    results = {h.number: h.result for h in table.history if h.result}
-    spot._write("history", [
-        {**vars(d), "hand_result_bb": bb(results[d.hand]["payoffs"][HUMAN]) if d.hand in results else None}
-        for d in decisions
-    ])
-    spot._write("showdowns", [  # only finished hands have a result, so live cards can't land here
-        {"hand": n, "seat": seat, "name": table.seats[seat].name, "cards": " ".join(cards)}
-        for n, result in results.items() for seat, cards in result["shown"].items()
-    ])
-    spot._write("hole_cards", [
-        {"seat": seat, "name": table.seats[seat].name, "card1": cards[0], "card2": cards[1]}
-        for seat, cards in table.hand.hole.items() if seat != HUMAN
-    ])
+    write_session(spot.con, table, list(decisions))
     return spot

@@ -120,10 +120,9 @@ def test_a_wrong_move_twice_falls_back_to_the_template(table):
 
 def test_the_coach_never_sees_bot_cards(table):
     s = spot.build(table, samples=500)
-    everything = [f"SELECT * FROM {name}" for name in spot.TABLES]  # hole_cards included, as q8
+    reads = [READ_ACTIONS, "SELECT * FROM spot", "SELECT * FROM equity", "SELECT * FROM hole_cards"]
     sneaky = ["SELECT * FROM query_table('hole_' || 'cards')", "SUMMARIZE hole_cards"]
-    gain = dict(gain_claim(s), row_id=f"q3.r{s.best['id']}")        # q3 is actions, in id order
-    result, (model, _) = run(s, [*everything, *sneaky, answer(s, gain)])
+    result, (model, _) = run(s, [*reads, *sneaky, answer(s, gain_claim(s))])
     assert result.status == "passed"
     refused = [q for q in result.queries if q.refused]
     assert len(refused) == 3 and all(q.rows == [] for q in refused)

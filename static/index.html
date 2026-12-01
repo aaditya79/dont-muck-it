@@ -128,7 +128,7 @@ main { position: relative; display: flex; flex-direction: column; min-height: 0;
 .status-line { color: var(--muted); }
 
 /* ---------- side panel ---------- */
-aside { background: var(--slate-2); border-left: 1px solid #36424c; display: flex; flex-direction: column; min-height: 0; }
+aside { background: var(--slate-2); border-left: 1px solid #36424c; display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
 .panel { padding: 16px 18px; border-bottom: 1px solid #36424c; }
 .panel h2 { margin: 0 0 8px; font-size: 17px; font-weight: 600; color: var(--brass); }
 .coach-msg { font-size: 15px; margin: 0; }
@@ -140,17 +140,26 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
   color: var(--brass); font-size: 12px; font-family: ui-monospace, Menlo, monospace; white-space: nowrap; cursor: help; }
 .coach #coach { max-height: 52vh; overflow-y: auto; }
 .coach details { font-size: 13px; margin-top: 6px; }
+.coach .coach-head.plain { font-weight: 400; font-size: 15px; }
 .coach summary { cursor: pointer; color: var(--muted); }
 .coach .query { margin: 6px 0 0; }
 .coach code { display: block; font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: rgba(0,0,0,.28);
   padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
 .coach .rows { color: var(--muted); }
 .coach .refused { color: var(--bad); font-weight: 600; }
+#answers { max-height: 30vh; overflow-y: auto; }
+#answers .asked { font-weight: 600; margin: 10px 0 4px; font-size: 15px; }
+#answers .asked:first-child { margin-top: 0; }
+#ask-form { display: flex; gap: 8px; margin-top: 10px; }
+#ask-form input { flex: 1; min-width: 0; padding: 9px 10px; border-radius: 8px; border: 0; background: var(--card); color: var(--slate); }
+#ask-form button:disabled { opacity: .5; cursor: wait; }
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.suggest button { border: 0; border-radius: 999px; padding: 4px 10px; background: var(--slate); color: var(--muted); font-size: 13px; }
 .coach-foot { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
 .coach-foot .ok { color: var(--good); } .coach-foot .warn { color: var(--brass); }
 .math { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 15px; }
 .math dt { color: var(--muted); } .math dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
-.log { flex: 1; overflow-y: auto; padding: 12px 18px; font-size: 14px; }
+.log { flex: 1; min-height: 140px; overflow-y: auto; padding: 12px 18px; font-size: 14px; }
 .log p { margin: 0 0 6px; }
 .log .street { color: var(--brass); font-weight: 600; margin-top: 10px; }
 .log .you { color: var(--card); font-weight: 600; }
@@ -251,6 +260,15 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
       <h2>Coach</h2>
       <div id="coach" aria-live="polite"></div>
     </div>
+    <div class="panel coach">
+      <h2>Ask the coach</h2>
+      <div id="answers" aria-live="polite"></div>
+      <form id="ask-form">
+        <input id="ask-input" maxlength="300" autocomplete="off" placeholder="Ask about this session" aria-label="Question for the coach">
+        <button class="ghost" type="submit">Ask</button>
+      </form>
+      <div class="suggest" id="suggest"></div>
+    </div>
     <div class="panel">
       <h2>Table math</h2>
       <dl class="math" id="math"></dl>
@@ -313,7 +331,7 @@ async function startGame(data) {
   localStorage.setItem("dmi_session", sid);
   $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
   $("sid").textContent = "Session " + sid.slice(0, 6) + "…";
-  setModeButtons(); $("log").innerHTML = ""; said = {};
+  setModeButtons(); $("log").innerHTML = ""; $("answers").replaceChildren(); said = {};
   render(); coachIdle();
   if (mode === "hint" && view.legal) showCoach(askCoach("hint"));
 }
@@ -495,7 +513,9 @@ const STATUS = {
   retried: ["ok", "Blocked once by the flow guard, then fixed"],
   trimmed: ["warn", "The flow guard removed claims it could not verify"],
   template: ["warn", "Written by code: the coach was unavailable or blocked"],
+  gated: ["warn", "Refused in code, before any model call"],
 };
+const SUGGESTED = ["How have I played pocket pairs this session?", "What cards does the Bluffer have?"];
 let coachTurn = 0;
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function coachNote(text) { $("coach").replaceChildren(el("p", "coach-msg quiet", text)); }
@@ -508,21 +528,22 @@ function askCoach(kind, note) {
   coachNote(note || (kind === "hint" ? "The coach is working out a hint…" : "The coach is reviewing your move…"));
   return api(`/api/table/${sid}/coach/${kind}`).then((c) => ({ turn, c }), (err) => ({ turn, err }));
 }
-async function showCoach(pending) {
-  const { turn, c, err } = await pending;
-  if (turn !== coachTurn) return;  // a newer spot has taken over
-  if (err) return coachNote(err.message);
-  const box = $("coach"); box.replaceChildren(el("p", "coach-head", c.headline));
-  const list = el("ul", "claims");
-  c.claims.forEach((claim) => {
-    const li = el("li", "", claim.text + " ");
-    const src = el("span", "src", `${claim.table}.${claim.column}`);
-    src.title = `Value ${claim.value} from ${claim.table}.${claim.column}, row ${claim.row_id}`;
-    li.append(src); list.append(li);
-  });
-  box.append(list);
+function coachCard(c) {
+  const box = document.createDocumentFragment();
+  box.append(el("p", "coach-head" + (c.kind === "ask" ? " plain" : ""), c.headline));
+  if (c.claims.length) {
+    const list = el("ul", "claims");
+    c.claims.forEach((claim) => {
+      const li = el("li", "", claim.text + " ");
+      const src = el("span", "src", `${claim.table}.${claim.column}`);
+      src.title = `Value ${claim.value} from ${claim.table}.${claim.column}, row ${claim.row_id}`;
+      li.append(src); list.append(li);
+    });
+    box.append(list);
+  }
   if (c.queries.length) {
     const d = el("details"); d.append(el("summary", "", `SQL the coach ran (${c.queries.length})`));
+    d.open = c.queries.some((q) => q.refused);  // a refused query is the point: show it
     c.queries.forEach((q) => {
       const row = el("div", "query"); row.append(el("code", "", q.sql));
       row.append(q.refused ? el("span", "refused", `${q.id} refused: ${q.refused}`)
@@ -538,10 +559,34 @@ async function showCoach(pending) {
     box.append(d);
   }
   const [cls, label] = STATUS[c.status];
-  const foot = el("p", "coach-foot"); foot.append(el("span", cls, label));
-  if (c.model) foot.append(` · ${c.model.split("/").pop()}${c.effort ? ", " + c.effort + " reasoning" : ""} · ${c.seconds}s`);
+  const foot = el("p", "coach-foot");
+  if (!(c.kind === "ask" && c.status === "passed" && !c.claims.length)) foot.append(el("span", cls, label));
+  if (c.model) foot.append(`${foot.childNodes.length ? " · " : ""}${c.model.split("/").pop()}${c.effort ? ", " + c.effort + " reasoning" : ""} · ${c.seconds}s`);
   box.append(foot);
+  return box;
 }
+async function showCoach(pending) {
+  const { turn, c, err } = await pending;
+  if (turn !== coachTurn) return;  // a newer spot has taken over
+  if (err) return coachNote(err.message);
+  $("coach").replaceChildren(coachCard(c));
+}
+
+/* ---------- questions ---------- */
+async function ask(question) {
+  const btn = $("ask-form").querySelector("button");
+  if (btn.disabled || !question.trim()) return;
+  btn.disabled = true;
+  const box = $("answers"), slot = el("div");
+  box.append(el("p", "asked", question), slot);
+  slot.append(el("p", "coach-msg quiet", "The coach is looking it up…"));
+  box.scrollTop = 1e9;
+  try { slot.replaceChildren(coachCard(await api(`/api/table/${sid}/ask`, { question }))); }
+  catch (err) { slot.replaceChildren(el("p", "coach-msg quiet", err.message)); }
+  btn.disabled = false; box.scrollTop = 1e9;
+}
+$("ask-form").onsubmit = (e) => { e.preventDefault(); const q = $("ask-input").value; $("ask-input").value = ""; ask(q); };
+SUGGESTED.forEach((q) => { const b = el("button", "", q); b.type = "button"; b.onclick = () => ask(q); $("suggest").append(b); });
 
 /* ---------- play ---------- */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -10,6 +10,9 @@ the server solves the spot and, in Hint mode, starts the coach right
 away as a background task. The page shows the bots' moves one by one
 while the coach works, then collects the answer from /coach/hint.
 In Review mode the same happens after the player's move, for /coach/review.
+
+Questions typed into the chat box go to /ask. A gate in code refuses
+off-topic and rule-changing messages before any model is called.
 """
 
 import asyncio
@@ -41,6 +44,7 @@ class Session:
     decisions: list[spot.Decision] = field(default_factory=list)  # every move the player made, graded
     tasks: dict[str, asyncio.Task] = field(default_factory=dict)  # 'hint' and 'review' coach runs
     turns: list[dict] = field(default_factory=list)               # one record per finished coach run
+    asking: bool = False                                          # one question at a time
 
 
 _sessions: dict[str, Session] = {}
@@ -55,6 +59,10 @@ class NewTable(BaseModel):
 class Move(BaseModel):
     action: str = Field(pattern="^(fold|check|call|raise)$")
     amount: int | None = None
+
+
+class Question(BaseModel):
+    question: str = Field(max_length=2000)
 
 
 class Mode(BaseModel):
@@ -114,7 +122,7 @@ def _state(sid: str, s: Session, **extra) -> dict:
 
 def _coach_json(kind: str, c: coach.Coaching) -> dict:
     return {
-        "kind": kind, "hand": c.info["hand"], "street": c.info["street"],
+        "kind": kind, "hand": c.info.get("hand"), "street": c.info.get("street"),
         "status": c.status, "move": c.move, "raise_to_bb": c.raise_to_bb,
         "headline": c.headline, "claims": [claim.model_dump() for claim in c.claims],
         "queries": [{"id": q.id, "sql": q.sql, "rows": len(q.rows), "refused": q.refused, "error": q.error}
@@ -216,6 +224,26 @@ async def get_coach(sid: str, kind: str):
             raise  # the request itself was dropped
         raise HTTPException(409, "That spot has passed.")
     return _coach_json(kind, result)
+
+
+@app.post("/api/table/{sid}/ask")
+async def ask(sid: str, body: Question):
+    """Answer a question about the session. Same SQL tool and flow guard as the hints."""
+    s = _session(sid)
+    if s.asking:
+        raise HTTPException(429, "One question at a time. The coach is still answering the last one.")
+    s.asking = True
+    try:
+        solved = s.solved if s.table.actor == HUMAN else None
+        con = solved.con if solved else await asyncio.to_thread(spot.session_database, s.table, s.decisions)
+        players = "; ".join(
+            f"{seat['name']} (seat {seat['seat']}" + (f", {seat['style']}" if seat["style"] else "") + ")"
+            for seat in s.table.view()["seats"])
+        result = await coach.answer_question(con, body.question, players, solved)
+        s.turns.append(result.record())
+        return _coach_json("ask", result)
+    finally:
+        s.asking = False
 
 
 @app.get("/api/table/{sid}/turns")

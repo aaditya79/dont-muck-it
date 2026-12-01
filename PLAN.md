@@ -79,10 +79,24 @@ Every number the coach says comes from a SQL query, and the coach can never see 
 - 105 tests. `tests/conftest.py` makes any test that builds a live model fail.
 - Not yet tried live: flash-lite with the tool and schema, and `reasoning_effort=high` on flash.
 
+## Done (Dec 1, fourth pass): live route check and free-form questions
+- Live, close spot, `gemini-3.5-flash` with `reasoning_effort=high`: tools and schema worked, first
+  draft passed (4 claims), 4 requests, 8,893 input and 7,295 output tokens, 30.6 s. The output tokens
+  and the time are mostly reasoning. Worth trying a lower effort.
+- Live, clear spot, `gemini-3.5-flash-lite`: tool calls worked but it never gave a final answer. It ran
+  8 queries (repeating itself) and hit the turn limit: 8 requests, 16,639 input and 247 output tokens,
+  8.5 s. In the app this falls back to flash. Fix added, not yet tried live: the SQL tool stops after
+  `MAX_QUERIES` (6) with "answer now", and the prompt says two or three queries are enough.
+- Questions (`coach.answer_question`, `POST /ask`, chat box under the coach panel). `flow_guard.gate()`
+  refuses off-topic and rule-changing messages in code before any model call. The coach is told
+  `hole_cards` exists and that the guard decides, so a hidden-cards question produces a refused query
+  (shown in red) and a refusal line written by code. Answers are verified claims; a claim may rest on
+  a plain aggregate (count, sum, avg, min, max, round) and the guard reads which column it aggregates,
+  so the column-fits-sentence rule still holds. Questions use flash, then flash-lite.
+- 153 tests.
+
 ## Next
-1. One live check of both routes (ask first). Then free-form questions for grader task 3
-   ("What cards does the Bluffer have?", "How have I played pocket pairs?"): same tool and claims,
-   no move check, and a plain refusal sentence written by code when a query is refused.
+1. One more live check (ask first): flash-lite with the query limit, and the two grader-task questions.
 4. Stats page with charts, sessions in Cloud Storage, memory of leaks across sessions, guardrails.
 5. Add-ons (name in README only if working): Scout agent for mystery tables (agent-as-tool,
    parallel fan-out), dynamic reasoning effort on close spots, film study inbox (background agent),
