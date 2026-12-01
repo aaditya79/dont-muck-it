@@ -57,6 +57,9 @@ class HandRecord:
     hole: dict[int, tuple[str, str]]          # private: never sent whole to the coach or the page
     start_stacks: dict[int, int]
     events: list[dict] = field(default_factory=list)
+    # (seat, what the player faced, 'fold' | 'call' | 'raise') for every move. Public information:
+    # the spot builder replays it through bots.policy() to model each bot's range.
+    decisions: list[tuple[int, bots.Situation, str]] = field(default_factory=list)
     board: list[str] = field(default_factory=list)
     folded: set[int] = field(default_factory=set)
     result: dict | None = None
@@ -178,6 +181,7 @@ class Table:
         if self.actor != seat:
             raise ValueError("It's not that player's turn.")
         st, lg = self.state, self.legal()
+        faced = self.situation()
         street = st.street_index
         max_bet_before = max(st.bets)
         if action == "fold":
@@ -202,6 +206,8 @@ class Table:
         else:
             raise ValueError(f"Unknown action: {action}")
         all_in = self.state.stacks[self._idx_of(seat)] == 0 and action != "fold"
+        kind = {"fold": "fold", "check": "call", "call": "call"}.get(action, "raise")
+        self.hand.decisions.append((seat, faced, kind))
         event = self._log(action, seat, street=street, amount=amount, all_in=all_in)
         self._sync_board()
         if not self.state.status:

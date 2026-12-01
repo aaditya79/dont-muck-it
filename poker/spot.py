@@ -1,0 +1,478 @@
+"""The spot builder: everything the coach may know about one decision, as SQL tables.
+
+A "spot" is one moment where the human has to act. Code works out the
+numbers here, and the coach can only read them back with SQL:
+
+1. Model each bot's range. Start with every hand it could hold, then
+   replay its moves this hand through `bots.policy()`: hands that would
+   rarely have played that way lose weight. The bot's real cards are
+   never used.
+2. Deal a few thousand scenarios (a hand for each bot from its range,
+   plus the rest of the board) and rank everyone's hand with treys.
+3. Score each legal move on those same scenarios. After our move, every
+   bot that still owes chips folds or continues as its policy says, and
+   then the hand is checked down to showdown. The score is the average
+   number of big blinds won compared with folding now, so folding is 0.
+
+The "checked down" rule is a one-step lookahead: it ignores betting on
+later streets. That keeps the best move something code can compute and
+tests can check by hand.
+"""
+
+import random
+from bisect import bisect
+from dataclasses import dataclass, field
+from itertools import accumulate, combinations
+
+import duckdb
+from treys import Card, Evaluator
+
+from poker import bots
+from poker.engine import BIG_BLIND, HUMAN, STREETS, Table
+from poker.strength import DECK, hand_class, strength
+
+SAMPLES = 4000
+TIE_BB = 0.1          # moves within this many big blinds of the top count as best
+WEIGHT_FLOOR = 0.02   # no hand is ever ruled out completely by one surprising move
+MYSTERY_STYLE = "balanced"  # assumed for bots whose style is hidden
+
+_EVAL = Evaluator()
+_CARD = {c: Card.new(c) for c in DECK}
+Hand = tuple[str, str]
+
+# Table name -> (columns, what it holds). Used to create the tables and to describe them to the coach.
+TABLES = {
+    "spot": (
+        "hand INT, street TEXT, board TEXT, hero_cards TEXT, hero_class TEXT, position TEXT, "
+        "pot_bb DOUBLE, to_call_bb DOUBLE, pot_odds_pct DOUBLE, stack_bb DOUBLE, opponents INT, "
+        "equity_pct DOUBLE, hand_strength_pct DOUBLE",
+        "One row: the decision in front of the player. Money is in big blinds (BB). "
+        "pot_odds_pct is the equity a call needs to break even. equity_pct is the chance to win "
+        "at showdown against all opponents still in. hand_strength_pct is the share of all "
+        "possible hands the player's hand beats right now.",
+    ),
+    "equity": (
+        "seat INT, opponent TEXT, style TEXT, position TEXT, stack_bb DOUBLE, bet_bb DOUBLE, "
+        "equity_pct DOUBLE",
+        "One row per opponent still in the hand. equity_pct is the player's chance to win "
+        "against that opponent's modeled range alone.",
+    ),
+    "actions": (
+        "id INT, move TEXT, size TEXT, raise_to_bb DOUBLE, cost_bb DOUBLE, ev_bb DOUBLE, "
+        "rank INT, is_best BOOLEAN, hero_chose BOOLEAN, bb_lost DOUBLE",
+        "One row per legal move. ev_bb is the expected gain in BB compared with folding, against "
+        "these opponents, assuming no more betting after they respond. rank 1 is the best move. "
+        "hero_chose and bb_lost are filled once the player has moved.",
+    ),
+    "fold_chance": (
+        "action_id INT, move TEXT, raise_to_bb DOUBLE, seat INT, opponent TEXT, fold_pct DOUBLE",
+        "For each move that makes an opponent put in more chips: how often that opponent folds.",
+    ),
+    "ranges": (
+        "seat INT, opponent TEXT, hand_class TEXT, combos INT, range_pct DOUBLE",
+        "Each opponent's modeled range by hand class (AKs, 77, T9o). range_pct sums to 100 per opponent.",
+    ),
+    "history": (
+        "hand INT, street TEXT, position TEXT, hero_class TEXT, hero_move TEXT, best_move TEXT, "
+        "bb_lost DOUBLE, hand_result_bb DOUBLE",
+        "The player's past decisions this session. bb_lost is how much worse the move was than "
+        "the best move. hand_result_bb is what the player won or lost in that hand (NULL until it ends).",
+    ),
+    "showdowns": (
+        "hand INT, seat INT, name TEXT, cards TEXT",
+        "Cards shown at showdown in finished hands.",
+    ),
+    "hole_cards": (
+        "seat INT, name TEXT, card1 TEXT, card2 TEXT",
+        "The bots' real cards in the current hand. BLOCKED: the coach may never read this table.",
+    ),
+}
+
+
+def bb(chips: float) -> float:
+    return round(chips / BIG_BLIND, 2)
+
+
+@dataclass
+class Opponent:
+    seat: int
+    name: str
+    style: str               # key in bots.STYLES used to model this bot
+    label: str               # what the player is told: the style name, or 'unknown'
+    position: str
+    stack: int               # chips behind
+    bet: int                 # chips in front on this street
+    paid: int                # all chips put in this hand
+    range: dict[Hand, float]  # hand -> probability
+
+
+@dataclass
+class SpotInfo:
+    """The public facts of one decision. Nothing here depends on the bots' real cards."""
+    hand: int
+    street: int
+    board: tuple[str, ...]
+    hero: Hand
+    position: str
+    stack: int
+    bet: int
+    paid: int
+    to_call: int
+    min_raise_to: int | None   # None when raising isn't allowed
+    max_raise_to: int | None
+    raises_this_street: int
+    opponents: list[Opponent]
+    dead: list[int] = field(default_factory=list)  # chips paid by players who folded
+
+    @property
+    def pot(self) -> int:
+        return self.paid + sum(o.paid for o in self.opponents) + sum(self.dead)
+
+    @property
+    def max_bet(self) -> int:
+        return max([self.bet] + [o.bet for o in self.opponents])
+
+
+@dataclass
+class Decision:
+    """One move the player made, graded against the best move."""
+    hand: int
+    street: str
+    position: str
+    hero_class: str
+    hero_move: str
+    best_move: str
+    bb_lost: float
+
+
+# ---- ranges ------------------------------------------------------------------------
+
+def uniform_range(known: set[str]) -> dict[Hand, float]:
+    hands = [h for h in combinations(DECK, 2) if not known & set(h)]
+    return {h: 1 / len(hands) for h in hands}
+
+
+def modeled_range(style: str, known: set[str], board: tuple[str, ...],
+                  moves: list[tuple[bots.Situation, str]]) -> dict[Hand, float]:
+    """Hands a bot could hold, weighted by how likely each one was to play the way the bot did."""
+    weights = {}
+    for h in uniform_range(known):
+        w = 1.0
+        for sit, kind in moves:
+            seen = board[:(0, 3, 4, 5)[sit.street]]
+            w *= max(WEIGHT_FLOOR, bots.policy(bots.STYLES[style], strength(h, seen), sit)[kind])
+        weights[h] = w
+    total = sum(weights.values())
+    return {h: w / total for h, w in weights.items()}
+
+
+# ---- scenarios ---------------------------------------------------------------------
+
+@dataclass
+class Scenario:
+    hero_rank: int           # treys rank at showdown, lower is better
+    hands: list[Hand]        # one per opponent
+    ranks: list[int]
+    luck: list[float]        # one draw per opponent: it folds when luck < its fold chance
+
+
+def deal_scenarios(info: SpotInfo, n: int, rng: random.Random) -> list[Scenario]:
+    known = set(info.hero) | set(info.board)
+    pools = [(list(o.range), list(accumulate(o.range.values()))) for o in info.opponents]
+    hero = [_CARD[c] for c in info.hero]
+    scenarios = []
+    for _ in range(n):
+        used, hands = set(known), []
+        for pool, cum in pools:
+            while True:  # redraw when the hand shares a card with one already dealt
+                h = pool[min(bisect(cum, rng.random() * cum[-1]), len(pool) - 1)]
+                if not used & set(h):
+                    break
+            used.update(h)
+            hands.append(h)
+        rest = rng.sample([c for c in DECK if c not in used], 5 - len(info.board))
+        board = [_CARD[c] for c in (*info.board, *rest)]
+        scenarios.append(Scenario(
+            hero_rank=_EVAL.evaluate(hero, board),
+            hands=hands,
+            ranks=[_EVAL.evaluate([_CARD[h[0]], _CARD[h[1]]], board) for h in hands],
+            luck=[rng.random() for _ in hands],
+        ))
+    return scenarios
+
+
+def hero_winnings(hero_paid: int, hero_rank: int, others: list[tuple[int, int | None]]) -> float:
+    """Chips the player collects at showdown, side pots included.
+
+    `others` is (chips paid, showdown rank) per other player, with rank None for a
+    player who folded. The pot is split into layers at each all-in amount, and a
+    player can only win the layers they paid into.
+    """
+    won, prev = 0.0, 0
+    levels = sorted({hero_paid} | {paid for paid, rank in others if rank is not None and paid < hero_paid})
+    for level in levels:
+        layer = (level - prev) + sum(min(paid, level) - min(paid, prev) for paid, _ in others)
+        rivals = [rank for paid, rank in others if rank is not None and paid >= level]
+        best = min([hero_rank, *rivals])
+        if hero_rank == best:
+            won += layer / (1 + rivals.count(best))
+        prev = level
+    return won
+
+
+# ---- scoring moves -----------------------------------------------------------------
+
+def fold_chance(info: SpotInfo, opp: Opponent, hand: Hand, add: int, level: int) -> float:
+    """How often this bot folds with this hand after we put in `add` and the bet to match is `level`."""
+    owes = min(level - opp.bet, opp.stack)
+    if owes <= 0:
+        return 0.0
+    sit = bots.Situation(
+        street=info.street, to_call=owes, pot=info.pot + add,
+        raises_this_street=info.raises_this_street + (level > info.max_bet), can_raise=True,
+    )
+    return bots.policy(bots.STYLES[opp.style], strength(hand, info.board), sit)["fold"]
+
+
+def expected_gain(info: SpotInfo, scenarios: list[Scenario], add: int, level: int) -> float:
+    """Average chips won, compared with folding, when we put in `add` more chips."""
+    total = 0.0
+    for sc in scenarios:
+        others = [(paid, None) for paid in info.dead]
+        for opp, hand, rank, luck in zip(info.opponents, sc.hands, sc.ranks, sc.luck):
+            owes = max(0, min(level - opp.bet, opp.stack))
+            if owes and luck < fold_chance(info, opp, hand, add, level):
+                others.append((opp.paid, None))
+            else:
+                others.append((opp.paid + owes, rank))
+        total += hero_winnings(info.paid + add, sc.hero_rank, others) - add
+    return total / len(scenarios)
+
+
+def candidate_moves(info: SpotInfo) -> list[dict]:
+    """Fold, check or call, and up to three raise sizes."""
+    moves = []
+    if info.to_call > 0:
+        moves.append({"move": "fold", "size": None, "raise_to": None})
+    moves.append({"move": "call" if info.to_call else "check", "size": None, "raise_to": None})
+    if info.min_raise_to is not None:
+        seen = set()
+        for size, share in (("half pot", 0.5), ("pot", 1.0), ("all in", None)):
+            to = info.max_raise_to
+            if share is not None:
+                to = info.max_bet + share * (info.pot + info.to_call)
+                to = max(info.min_raise_to, min(info.max_raise_to, int(round(to / 50) * 50)))
+            if to not in seen:
+                seen.add(to)
+                moves.append({"move": "raise", "size": size, "raise_to": to})
+    return moves
+
+
+def describe(row: dict) -> str:
+    return f"raise to {row['raise_to_bb']:g} BB" if row["move"] == "raise" else row["move"]
+
+
+# ---- the spot ----------------------------------------------------------------------
+
+class Spot:
+    """One solved decision: the numbers as Python rows and as DuckDB tables."""
+
+    def __init__(self, info: SpotInfo, samples: int = SAMPLES, seed: str | None = None):
+        self.info = info
+        rng = random.Random(seed or f"{info.hand}:{info.street}:{info.hero}:{info.pot}")
+        self.scenarios = deal_scenarios(info, samples, rng)
+        self.actions = [self._score(m) for m in candidate_moves(info)]
+        self._rank_actions()
+        self.con = duckdb.connect()
+        for name, (columns, _) in TABLES.items():
+            self.con.execute(f"CREATE TABLE {name} ({columns})")
+        self.con.execute("SET enable_external_access = false")  # no reading files or URLs from SQL
+        self.con.execute("SET lock_configuration = true")
+        self._write("spot", [self._spot_row()])
+        self._write("equity", self._equity_rows())
+        self._write("actions", self.actions)
+        self._write("fold_chance", self._fold_rows())
+        self._write("ranges", self._range_rows())
+
+    @property
+    def best(self) -> dict:
+        return min(self.actions, key=lambda a: a["rank"])
+
+    def choose(self, action: str, amount: int | None = None) -> dict:
+        """Mark the move the player made (scoring it first if it's a new raise size)."""
+        info = self.info
+        if action == "raise":
+            amount = max(info.min_raise_to, min(info.max_raise_to, int(amount)))
+            row = next((a for a in self.actions if a["raise_to_bb"] == bb(amount)), None)
+            if row is None:
+                row = self._score({"move": "raise", "size": "yours", "raise_to": amount})
+                self.actions.append(row)
+                self._rank_actions()
+        else:
+            move = "fold" if action == "fold" and info.to_call else ("call" if info.to_call else "check")
+            row = next(a for a in self.actions if a["move"] == move)
+        for a in self.actions:
+            a["hero_chose"] = a is row
+            a["bb_lost"] = round(self.best["ev_bb"] - a["ev_bb"], 2) if a is row else None
+        self._write("actions", self.actions)
+        return row
+
+    def grade(self, action: str, amount: int | None = None) -> Decision:
+        row = self.choose(action, amount)
+        info = self.info
+        return Decision(
+            hand=info.hand, street=STREETS[info.street], position=info.position,
+            hero_class=hand_class(*info.hero), hero_move=describe(row),
+            best_move=describe(self.best), bb_lost=row["bb_lost"],
+        )
+
+    def is_best(self, move: str, raise_to_bb: float | None = None) -> bool:
+        """True when this move is the top one, or within TIE_BB of it."""
+        for a in self.actions:
+            if a["move"] != move:
+                continue
+            if move == "raise" and (raise_to_bb is None or abs(a["raise_to_bb"] - raise_to_bb) >= 0.01):
+                continue
+            return a["ev_bb"] >= self.best["ev_bb"] - TIE_BB - 1e-9
+        return False
+
+    # ---- rows ----
+    def _score(self, move: dict) -> dict:
+        info = self.info
+        if move["move"] == "fold":
+            add, level, ev = 0, info.max_bet, 0.0
+        else:
+            raise_to = move["raise_to"]
+            add = raise_to - info.bet if raise_to else info.to_call
+            level = raise_to or info.max_bet
+            ev = expected_gain(info, self.scenarios, add, level)
+        return {
+            "id": 0, "move": move["move"], "size": move["size"],
+            "raise_to_bb": bb(move["raise_to"]) if move["raise_to"] else None,
+            "cost_bb": bb(add), "ev_bb": bb(ev), "rank": 0, "is_best": False,
+            "hero_chose": None, "bb_lost": None, "_add": add, "_level": level,
+        }
+
+    def _rank_actions(self) -> None:
+        for i, a in enumerate(self.actions, start=1):
+            a["id"] = i
+        for rank, a in enumerate(sorted(self.actions, key=lambda a: (-a["ev_bb"], a["id"])), start=1):
+            a["rank"], a["is_best"] = rank, rank == 1
+
+    def _spot_row(self) -> dict:
+        info, n = self.info, len(self.scenarios)
+        share = 0.0
+        for sc in self.scenarios:  # a tie for the best hand splits the pot
+            best = min([sc.hero_rank, *sc.ranks])
+            if sc.hero_rank == best:
+                share += 1 / (1 + sc.ranks.count(best))
+        return {
+            "hand": info.hand, "street": STREETS[info.street], "board": " ".join(info.board),
+            "hero_cards": " ".join(info.hero), "hero_class": hand_class(*info.hero),
+            "position": info.position, "pot_bb": bb(info.pot), "to_call_bb": bb(info.to_call),
+            "pot_odds_pct": round(100 * info.to_call / (info.pot + info.to_call), 1),
+            "stack_bb": bb(info.stack), "opponents": len(info.opponents),
+            "equity_pct": round(100 * share / n, 1),
+            "hand_strength_pct": round(100 * strength(info.hero, info.board), 1),
+        }
+
+    def _equity_rows(self) -> list[dict]:
+        rows = []
+        for i, o in enumerate(self.info.opponents):
+            wins = sum(1.0 if sc.hero_rank < sc.ranks[i] else 0.5 if sc.hero_rank == sc.ranks[i] else 0.0
+                       for sc in self.scenarios)
+            rows.append({
+                "seat": o.seat, "opponent": o.name, "style": o.label, "position": o.position,
+                "stack_bb": bb(o.stack), "bet_bb": bb(o.bet),
+                "equity_pct": round(100 * wins / len(self.scenarios), 1),
+            })
+        return rows
+
+    def _fold_rows(self) -> list[dict]:
+        """Exact fold chance per bot: its fold chance with each hand, averaged over its range."""
+        rows = []
+        for a in self.actions:
+            for o in self.info.opponents:
+                if a["move"] == "fold" or min(a["_level"] - o.bet, o.stack) <= 0:
+                    continue
+                p = sum(w * fold_chance(self.info, o, h, a["_add"], a["_level"]) for h, w in o.range.items())
+                rows.append({"action_id": a["id"], "move": a["move"], "raise_to_bb": a["raise_to_bb"],
+                             "seat": o.seat, "opponent": o.name, "fold_pct": round(100 * p, 1)})
+        return rows
+
+    def _range_rows(self) -> list[dict]:
+        rows = []
+        for o in self.info.opponents:
+            classes: dict[str, list[float]] = {}
+            for h, w in o.range.items():
+                classes.setdefault(hand_class(*h), []).append(w)
+            for cls, ws in sorted(classes.items(), key=lambda kv: -sum(kv[1])):
+                rows.append({"seat": o.seat, "opponent": o.name, "hand_class": cls,
+                             "combos": len(ws), "range_pct": round(100 * sum(ws), 2)})
+        return rows
+
+    def _write(self, table: str, rows: list[dict]) -> None:
+        columns = [c.split()[0] for c in TABLES[table][0].split(", ")]
+        self.con.execute(f"DELETE FROM {table}")
+        if rows:
+            marks = ", ".join("?" * len(columns))
+            self.con.executemany(f"INSERT INTO {table} VALUES ({marks})", [[r[c] for c in columns] for r in rows])
+
+
+# ---- from a live table -------------------------------------------------------------
+
+def read_table(table: Table, assumed_styles: dict[int, str] | None = None) -> SpotInfo:
+    """The public facts of the human's current decision.
+
+    Everything comes from `table.view()` (what the player's own screen shows) and the
+    public move log, so no bot's hidden cards can reach the numbers.
+    """
+    if table.actor != HUMAN:
+        raise ValueError("A spot exists only when it's the human's turn.")
+    view, hand = table.view(), table.hand
+    me, legal = view["seats"][HUMAN], view["legal"]
+    board = tuple(view["board"])
+    known = set(me["cards"]) | set(board)
+    opponents, dead = [], []
+    for s in view["seats"][1:]:
+        paid = hand.start_stacks[s["seat"]] - s["stack"]
+        if s["folded"]:
+            dead.append(paid)
+            continue
+        style = table.seats[s["seat"]].style
+        if table.mystery:
+            style = (assumed_styles or {}).get(s["seat"], MYSTERY_STYLE)
+        moves = [(sit, kind) for seat, sit, kind in hand.decisions if seat == s["seat"]]
+        opponents.append(Opponent(
+            seat=s["seat"], name=s["name"], style=style, label=s["style"] or "unknown",
+            position=s["position"], stack=s["stack"], bet=s["bet"], paid=paid,
+            range=modeled_range(style, known, board, moves),
+        ))
+    return SpotInfo(
+        hand=hand.number, street=table.street, board=board, hero=tuple(me["cards"]),
+        position=me["position"], stack=me["stack"], bet=me["bet"],
+        paid=hand.start_stacks[HUMAN] - me["stack"], to_call=legal["to_call"],
+        min_raise_to=legal["min_raise_to"], max_raise_to=legal["max_raise_to"],
+        raises_this_street=sum(1 for _, sit, kind in hand.decisions
+                               if sit.street == table.street and kind == "raise"),
+        opponents=opponents, dead=dead,
+    )
+
+
+def build(table: Table, decisions: list[Decision] = (), samples: int = SAMPLES) -> Spot:
+    """Solve the human's current decision and fill every table, history included."""
+    spot = Spot(read_table(table), samples=samples)
+    results = {h.number: h.result for h in table.history if h.result}
+    spot._write("history", [
+        {**vars(d), "hand_result_bb": bb(results[d.hand]["payoffs"][HUMAN]) if d.hand in results else None}
+        for d in decisions
+    ])
+    spot._write("showdowns", [  # only finished hands have a result, so live cards can't land here
+        {"hand": n, "seat": seat, "name": table.seats[seat].name, "cards": " ".join(cards)}
+        for n, result in results.items() for seat, cards in result["shown"].items()
+    ])
+    spot._write("hole_cards", [
+        {"seat": seat, "name": table.seats[seat].name, "card1": cards[0], "card2": cards[1]}
+        for seat, cards in table.hand.hole.items() if seat != HUMAN
+    ])
+    return spot

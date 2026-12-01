@@ -5,7 +5,10 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "duckdb>=2.0.1",
     "fastapi>=0.165.0",
+    "google-auth>=2.63.1",
+    "openai-agents[litellm]>=0.26.2",
     "pokerkit>=0.7.8",
     "treys>=0.1.8",
     "uvicorn[standard]>=0.55.0",

@@ -27,28 +27,51 @@ Every number the coach says comes from a SQL query, and the coach can never see 
 - `app.py` + `static/index.html`: FastAPI and the table UI, sessions in memory.
 - `tests/test_engine.py`: 12 tests (chip conservation over 750 hands, seeding, no card leaks).
 
+## Done (Dec 1, later): spot builder, coach, flow guard
+- `poker/spot.py`: solves the human's decision and fills DuckDB. Ranges come from replaying each
+  bot's public moves through `bots.policy()` (2% floor per move). 4,000 sampled deals with treys.
+  Each move is scored as BB gained vs folding: bots that owe chips fold or continue by policy,
+  then the hand is checked down (one-step lookahead, no later betting). Side pots handled.
+  Reads only `table.view()` and the public move log; `hole_cards` is the one place real cards go.
+  Tables differ a little from the first plan: stacks live in `equity`, per-bot fold chance is its
+  own table `fold_chance`, `ranges` is each bot's modeled range by hand class (policy has no
+  position input), and `showdowns` is split out of `history`.
+- `flow_guard.py`: queries are parsed with DuckDB's own parser (`json_serialize_sql`) and may only
+  read allowlisted tables; table functions, SHOW/DESCRIBE/SUMMARIZE, PIVOT refused. DuckDB also has
+  external access off. Number check, best-move check (0.1 BB ties), cited rows must exist.
+- `coach.py`: Agents SDK agent, `run_sql` tool, structured `Advice`, dynamic instructions,
+  flow guard as an output guardrail. Blocked -> one retry with the reasons -> code template.
+  3 calls at a time, backoff, then the fallback model. Never run live yet.
+- `poker/engine.py`: `HandRecord.decisions` logs what each player faced on every move.
+- 82 tests (`uv run pytest -q`, about 15 s). `tests/stub_model.py` scripts the model.
+- Measured on 374 live spots: solve time 0.13 s median, 0.40 s max. Best move changes with the
+  sampling seed in 3% of spots; top two moves within 0.1 BB in 13%; gap of 1 BB or more in 60%.
+  Gold eval spots should come from that 60%.
+
+## First live call (Dec 1): one hint on `vertex_ai/gemini-3.5-flash`
+- Gemini accepts the tool and the JSON schema in the same request through LiteLLM. No change needed.
+  Vertex needs `google-auth` (now a dependency).
+- Passed the guard on the first draft: 4 queries, 5 model requests, 8,596 input tokens,
+  1,508 output tokens, 11.5 s.
+- Seen once: a sourced number used with the wrong meaning ("if they call, your equity of 57.3%";
+  57.3 is equity against the whole range). The guard checks where a number comes from, not what
+  it is said to mean. Possible fix: add an equity-when-called column so the right number exists.
+
 ## Next
-1. Spot builder (`poker/spot.py`): at each human decision, fill DuckDB tables:
-   - `spot` (street, board, hero cards, pot, to_call, stacks, position)
-   - `equity` (hero win chance vs each active bot's modeled range, Monte Carlo with treys)
-   - `actions` (each legal move with expected gain in BB; fold chance per bot from `policy()`)
-   - `ranges` (style starting hands by position)
-   - `history` (past hands, hero move, best move, BB lost)
-   - `hole_cards` (bots' real cards, BLOCKED)
-2. Coach (`coach.py`): OpenAI Agents SDK + LiteLLM, `vertex_ai/gemini-3.5-flash`. Writes SQL,
-   returns structured output {move, size, reasons, cited_rows}.
-3. Flow guard (`flow_guard.py`), source/sink rules in code:
-   - SELECT only; any query touching `hole_cards` refused before it runs.
-   - Every number in the coach's message must match a value in a result row from this turn.
-     Otherwise block, retry once, then fall back to a template.
-   - Recommended move must equal the top row of `actions` (ties within 0.1 BB allowed).
-   - Showdown cards enter `history` only after the hand ends.
+1. Wire into `app.py`: build the spot when it's the human's turn, `/hint`, grade on `/act`,
+   keep `Decision`s in the session, show the SQL and any refused query in the UI. Add free-form
+   questions (grader task 3): same tool and number check, no move check.
 4. Stats page with charts, sessions in Cloud Storage, memory of leaks across sessions, guardrails.
 5. Add-ons (name in README only if working): Scout agent for mystery tables (agent-as-tool,
    parallel fan-out), dynamic reasoning effort on close spots, film study inbox (background agent),
    coach prompt hill-climbing, online evals, own MCP server, rulebook hybrid search.
-6. Evals: ~60 gold spots with best move from code. Three arms: LLM alone, Text2SQL without
-   flow guard, full system. Metrics: wrong-move rate, invented numbers, pass^k. Ask before running.
+6. Evals: ~60 gold spots with the best move from code, picked from spots where the top two moves
+   are 1 BB or more apart. Ask before running. Three arms:
+   - LLM alone and Text2SQL without the flow guard: compare wrong-move rate, invented numbers, pass^k.
+   - Full system: its wrong-move rate is 0 by construction (the guard forces the move), so report
+     what the guard had to do instead: first-draft block rate by reason, template fallback rate,
+     invented numbers caught. All of these are fields of `Coaching.record()`, one JSON line per
+     turn (logger `coach`, and a file when `COACH_LOG` is set).
 7. Deploy: Cloud Run us-east1, max 1 instance, caps per visitor, Langfuse keys in Secret Manager,
    fast start like P2's serve.py. README with 3 grader tasks and concept-to-file map.
 

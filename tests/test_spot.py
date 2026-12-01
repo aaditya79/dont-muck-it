@@ -1,0 +1,193 @@
+"""Spot builder checks. Each expected number is worked out by hand in a comment.
+
+Most spots here are built by hand with a known opponent range, so the right
+answer doesn't depend on the range model or on luck in the sampling.
+"""
+
+import pytest
+
+from poker import bots, spot
+from poker.engine import HUMAN, Table
+from poker.spot import Opponent, Spot, SpotInfo, hero_winnings, modeled_range, uniform_range
+from poker.strength import hand_class, strength
+
+BOARD = ("Kc", "8d", "4s", "2h", "7c")  # no flush or straight is possible with QQ, JJ, AA or AQ
+
+
+def combos(cls: str, dead: set[str]) -> list[tuple[str, str]]:
+    return [h for h in uniform_range(dead) if hand_class(*h) == cls]
+
+
+def river_spot(hero, shares: dict[str, float], to_call=1000, can_raise=False, style="tight") -> Spot:
+    """Heads-up on the river. Each player put in 5 BB earlier, then the bot bet `to_call` chips.
+
+    `shares` gives the bot's range: hand class -> share of the range.
+    """
+    dead = set(hero) | set(BOARD)
+    rng = {h: share / len(combos(cls, dead)) for cls, share in shares.items() for h in combos(cls, dead)}
+    bot = Opponent(seat=1, name="Bot", style=style, label=style, position="BB",
+                   stack=9500 - to_call, bet=to_call, paid=500 + to_call, range=rng)
+    return Spot(SpotInfo(
+        hand=1, street=3, board=BOARD, hero=hero, position="BTN", stack=9500, bet=0, paid=500,
+        to_call=to_call, min_raise_to=max(2 * to_call, 100) if can_raise else None,
+        max_raise_to=9500 if can_raise else None, raises_this_street=1 if to_call else 0,
+        opponents=[bot],
+    ))
+
+
+def action(s: Spot, move: str, size: str | None = None) -> dict:
+    return next(a for a in s.actions if a["move"] == move and a["size"] == size)
+
+
+def test_drawing_dead_folds():
+    # QQ against a range of only AA can never win. Pot is 5 + 5 + 10 = 20 BB, calling costs 10 BB.
+    # Call = 0% x 30 - 10 = -10 BB. Fold = 0. So fold is best and calling loses exactly 10 BB.
+    s = river_spot(("Qs", "Qh"), {"AA": 1.0})
+    row = s.con.execute("SELECT pot_bb, to_call_bb, pot_odds_pct, equity_pct FROM spot").fetchone()
+    assert row == (20.0, 10.0, 33.3, 0.0)  # pot odds: 10 / (20 + 10)
+    assert action(s, "call")["ev_bb"] == -10.0
+    assert s.best["move"] == "fold"
+    assert s.grade("call").bb_lost == 10.0
+
+
+def test_the_nuts_never_folds():
+    # QQ against only JJ always wins. Call = 100% x 30 - 10 = +20 BB, so folding throws away 20 BB.
+    s = river_spot(("Qs", "Qh"), {"JJ": 1.0})
+    assert s.con.execute("SELECT equity_pct FROM equity").fetchone()[0] == 100.0
+    assert action(s, "call")["ev_bb"] == 20.0
+    assert s.best["move"] == "call"
+    graded = s.grade("fold")
+    assert graded.bb_lost == 20.0 and graded.best_move == "call" and graded.hero_move == "fold"
+
+
+@pytest.mark.parametrize("ahead, expected_ev, best", [
+    (0.25, -2.5, "fold"),   # 25% x 30 - 10 = -2.5 BB: below the 33.3% the pot odds need
+    (0.75, 12.5, "call"),   # 75% x 30 - 10 = +12.5 BB
+])
+def test_pot_odds_decide_a_call(ahead, expected_ev, best):
+    s = river_spot(("Qs", "Qh"), {"JJ": ahead, "AA": 1 - ahead})
+    equity = s.con.execute("SELECT equity_pct FROM spot").fetchone()[0]
+    assert equity == pytest.approx(100 * ahead, abs=2.5)       # sampled: 4,000 deals
+    assert action(s, "call")["ev_bb"] == pytest.approx(expected_ev, abs=0.75)
+    assert s.best["move"] == best
+
+
+def test_bluff_works_when_the_bot_folds():
+    # We hold nothing (king high from the board). The tight bot holds AQ: ace high, which wins
+    # a showdown but is far below the 0.55 strength it needs to call any bet.
+    # With a hand that weak it folds unless it bluff-raises: fold chance = 1 - 0.03 / 2 = 98.5%.
+    # The pot is 10 BB and we can never win at showdown, so:
+    #   check          = 0
+    #   bet 5 BB       = 0.985 x 10 - 0.015 x 5  = +9.78 BB
+    #   bet 10 BB      = 0.985 x 10 - 0.015 x 10 = +9.70 BB
+    #   all in (95 BB) = 0.985 x 10 - 0.015 x 95 = +8.43 BB
+    assert strength(("Ah", "Qd"), BOARD) < 0.55
+    s = river_spot(("3d", "5h"), {"AQo": 1.0}, to_call=0, can_raise=True)
+    assert [r[0] for r in s.con.execute("SELECT fold_pct FROM fold_chance").fetchall()] == [98.5] * 3
+    assert action(s, "check")["ev_bb"] == 0.0
+    assert action(s, "raise", "half pot")["ev_bb"] == pytest.approx(9.78, abs=0.1)
+    assert action(s, "raise", "pot")["ev_bb"] == pytest.approx(9.70, abs=0.15)
+    assert action(s, "raise", "all in")["ev_bb"] == pytest.approx(8.43, abs=0.6)
+    assert s.best["move"] == "raise" and not s.is_best("check")
+    assert s.grade("check").bb_lost == pytest.approx(9.78, abs=0.1)
+
+
+def test_bluff_fails_against_a_hand_that_calls():
+    # Same bluff, but the bot holds AA and never folds: every bet is just lost.
+    s = river_spot(("3d", "5h"), {"AA": 1.0}, to_call=0, can_raise=True)
+    assert [r[0] for r in s.con.execute("SELECT fold_pct FROM fold_chance").fetchall()] == [0.0] * 3
+    assert s.best["move"] == "check"
+    assert action(s, "raise", "pot")["ev_bb"] == -10.0
+
+
+def test_a_new_raise_size_gets_scored():
+    s = river_spot(("3d", "5h"), {"AA": 1.0}, to_call=0, can_raise=True)
+    graded = s.grade("raise", 700)  # not one of the listed sizes: 7 BB lost for sure
+    assert graded.hero_move == "raise to 7 BB" and graded.bb_lost == 7.0
+    row = s.con.execute("SELECT size, ev_bb, bb_lost FROM actions WHERE hero_chose").fetchone()
+    assert row == ("yours", -7.0, 7.0)
+
+
+def test_side_pots():
+    # A is all in for 50 with the best hand, we have 100 in with the second best, B has 100 in.
+    # Main pot 3 x 50 = 150 goes to A. Side pot 50 + 50 = 100 goes to us.
+    assert hero_winnings(100, 2, [(50, 1), (100, 3)]) == 100
+    # A tie with B for a 200 pot: half each.
+    assert hero_winnings(100, 2, [(100, 2)]) == 100
+    # B folded after putting in 100, we bet 300: we get our 300 back plus B's 100.
+    assert hero_winnings(300, 9, [(100, None)]) == 400
+    # We are all in for 50 and win: we collect 50 from each of two players who put in more.
+    assert hero_winnings(50, 1, [(200, 2), (120, None)]) == 150
+
+
+@pytest.mark.parametrize("hero, known", [
+    (("As", "Ad"), 85.2), (("Ah", "Kh"), 67.0), (("7c", "2d"), 34.6),
+])
+def test_preflop_equity_matches_published_numbers(hero, known):
+    """All-in equity against a random hand, from standard preflop tables."""
+    bot = Opponent(1, "Bot", "balanced", "balanced", "BB", 9900, 100, 100, uniform_range(set(hero)))
+    s = Spot(SpotInfo(1, 0, (), hero, "BTN", 9950, 50, 50, 50, 200, 10000, 0, [bot]))
+    assert s.con.execute("SELECT equity_pct FROM spot").fetchone()[0] == pytest.approx(known, abs=2.0)
+
+
+def test_a_raise_narrows_the_range():
+    # A tight bot that opens always raises AA, and raises 72o only as a rare bluff (0.03 / 2 = 1.5%,
+    # lifted to the 2% floor). So after a raise each AA combo is 1 / 0.02 = 50 times as likely.
+    opened = [(bots.Situation(0, 50, 150, 0, True), "raise")]
+    rng = modeled_range("tight", {"Qs", "Qh"}, (), opened)
+    assert rng[("Ac", "Ad")] / rng[("2c", "7d")] == pytest.approx(50)
+    assert sum(rng.values()) == pytest.approx(1)
+
+
+def play_to_human_turn(table: Table) -> None:
+    table.start_hand()
+    table.run_bots()
+    while table.actor != HUMAN:
+        table.start_hand()
+        table.run_bots()
+
+
+def test_bot_cards_never_change_the_numbers():
+    table = Table(["tight", "bluffer", "station"], seed=11)
+    play_to_human_turn(table)
+    before = spot.build(table)
+    used = set(table.hand.hole[HUMAN]) | set(table.hand.board)
+    for seat in (1, 2, 3):  # give every bot different cards and solve again
+        table.hand.hole[seat] = next(h for h in uniform_range(used) if h != table.hand.hole[seat])
+        used |= set(table.hand.hole[seat])
+    after = spot.build(table)
+    for name in set(spot.TABLES) - {"hole_cards"}:
+        query = f"SELECT * FROM {name}"
+        assert before.con.execute(query).fetchall() == after.con.execute(query).fetchall(), name
+    assert before.con.execute("SELECT * FROM hole_cards").fetchall() != \
+        after.con.execute("SELECT * FROM hole_cards").fetchall()
+
+
+@pytest.mark.parametrize("n_bots", [1, 3, 5])
+def test_live_tables_always_have_a_legal_best_move(n_bots):
+    table = Table(list(bots.STYLES)[:n_bots], seed=20 + n_bots, mystery=n_bots == 3)
+    decisions = []
+    for _ in range(12):
+        table.start_hand()
+        table.run_bots()
+        while table.actor == HUMAN:
+            s = spot.build(table, decisions, samples=500)
+            ranked = sorted(s.actions, key=lambda a: a["rank"])
+            assert [a["rank"] for a in ranked] == list(range(1, len(ranked) + 1))
+            assert all(a["ev_bb"] <= s.best["ev_bb"] for a in ranked)
+            # Showdowns come only from hands that are over.
+            hands = [r[0] for r in s.con.execute("SELECT hand FROM showdowns").fetchall()]
+            assert all(h < table.hand.number for h in hands)
+            if table.mystery:
+                assert s.con.execute("SELECT DISTINCT style FROM equity").fetchall() == [("unknown",)]
+            best = s.best
+            decisions.append(s.grade(best["move"], int(best["raise_to_bb"] * 100) if best["raise_to_bb"] else None))
+            assert decisions[-1].bb_lost == 0
+            table.act(HUMAN, best["move"], int(best["raise_to_bb"] * 100) if best["raise_to_bb"] else None)
+            table.run_bots()
+    s_count = len(decisions)
+    table.start_hand()
+    table.run_bots()
+    if table.actor == HUMAN:
+        s = spot.build(table, decisions, samples=200)
+        assert s.con.execute("SELECT count(*), count(hand_result_bb) FROM history").fetchone() == (s_count, s_count)
