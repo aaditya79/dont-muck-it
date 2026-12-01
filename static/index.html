@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Don't Muck It</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --felt: #1f4a3a;
+  --felt-dark: #163629;
+  --rail: #3a2519;
+  --rail-light: #5a3a27;
+  --brass: #d9a93f;
+  --brass-dark: #a87d22;
+  --slate: #1c2329;
+  --slate-2: #262f37;
+  --chalk: #e8ede9;
+  --muted: #9fb0a8;
+  --card: #fbfaf6;
+  --red: #b3261e;
+  --black-suit: #1a1a1a;
+  --good: #4caf7a;
+  --bad: #e0675a;
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--slate); color: var(--chalk); font-size: 16px; line-height: 1.45; }
+button, input, select { font: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
+.hidden { display: none !important; }
+
+/* ---------- setup ---------- */
+#setup { min-height: 100%; display: grid; place-items: center; padding: 32px 16px;
+  background: radial-gradient(ellipse at 50% 40%, var(--felt) 0%, var(--felt-dark) 60%, var(--slate) 100%); }
+.setup-card { width: min(560px, 100%); }
+.logo { font-weight: 800; font-size: clamp(44px, 9vw, 76px); line-height: .95; letter-spacing: -0.02em; margin: 0 0 12px; }
+.logo .tilt { display: inline-block; transform: rotate(-4deg); }
+.tagline { font-size: 19px; color: var(--chalk); max-width: 40ch; margin: 0 0 32px; }
+fieldset { border: 0; padding: 0; margin: 0 0 24px; }
+legend { font-weight: 600; margin-bottom: 10px; }
+.seg { display: flex; gap: 8px; flex-wrap: wrap; }
+.seg label { position: relative; }
+.seg input { position: absolute; opacity: 0; inset: 0; }
+.seg span { display: block; min-width: 48px; padding: 10px 14px; text-align: center; border-radius: 999px;
+  border: 2px solid rgba(232,237,233,.35); }
+.seg input:checked + span { background: var(--brass); color: var(--slate); border-color: var(--brass); font-weight: 600; }
+.seg input:focus-visible + span { outline: 3px solid var(--brass); outline-offset: 2px; }
+.opponents { display: grid; gap: 8px; }
+.opp-row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 12px; }
+.opp-row select { padding: 9px 10px; border-radius: 8px; border: 0; background: var(--card); color: var(--slate); }
+.opp-blurb { grid-column: 2; font-size: 14px; color: var(--muted); margin-top: -4px; }
+.check { display: flex; gap: 10px; align-items: flex-start; }
+.check input { margin-top: 5px; width: 18px; height: 18px; accent-color: var(--brass); }
+.hint-text { font-size: 14px; color: var(--muted); }
+.primary { background: var(--brass); color: var(--slate); border: 0; border-radius: 10px; padding: 14px 26px;
+  font-weight: 800; font-size: 18px; }
+.primary:hover { background: #e6b850; }
+.restore { margin-top: 28px; display: flex; gap: 8px; }
+.restore input { flex: 1; padding: 10px; border-radius: 8px; border: 0; }
+.ghost { background: transparent; color: var(--chalk); border: 2px solid rgba(232,237,233,.35); border-radius: 10px; padding: 9px 16px; }
+
+/* ---------- game ---------- */
+#game { display: grid; grid-template-columns: 1fr 360px; grid-template-rows: auto 1fr; height: 100vh; }
+header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 10px 20px;
+  background: var(--rail); border-bottom: 3px solid var(--rail-light); }
+header .name { font-weight: 800; font-size: 22px; margin-right: auto; }
+header .sid { font-size: 14px; color: var(--muted); }
+.mode-toggle { display: flex; background: rgba(0,0,0,.25); border-radius: 999px; padding: 3px; }
+.mode-toggle button { border: 0; background: transparent; color: var(--chalk); padding: 6px 14px; border-radius: 999px; }
+.mode-toggle button[aria-pressed="true"] { background: var(--brass); color: var(--slate); font-weight: 600; }
+
+main { position: relative; display: flex; flex-direction: column; min-height: 0;
+  background: radial-gradient(ellipse at 50% 45%, #22392f 0%, var(--slate) 75%); }
+.table-wrap { flex: 1; position: relative; min-height: 360px; margin: 24px 40px 8px; }
+.felt { position: absolute; inset: 8% 6%; border-radius: 50% / 50%;
+  background: radial-gradient(ellipse at 50% 40%, #2a5e4a 0%, var(--felt) 55%, var(--felt-dark) 100%);
+  border: 16px solid var(--rail); box-shadow: inset 0 0 0 3px var(--rail-light), inset 0 8px 40px rgba(0,0,0,.45), 0 20px 60px rgba(0,0,0,.5); }
+.center { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); text-align: center; }
+.board { display: flex; gap: 8px; justify-content: center; min-height: 84px; }
+.pot { margin-top: 10px; font-weight: 600; font-size: 18px; }
+.pot small { color: var(--muted); font-weight: 400; }
+
+.card { width: 56px; height: 80px; border-radius: 7px; background: var(--card); color: var(--black-suit);
+  box-shadow: 0 2px 6px rgba(0,0,0,.4); display: grid; place-items: center; position: relative;
+  font-family: Georgia, "Times New Roman", serif; }
+.card .r { font-size: 28px; font-weight: 700; line-height: 1; }
+.card .s { font-size: 22px; line-height: 1; }
+.card .corner { position: absolute; top: 4px; left: 6px; font-size: 13px; font-weight: 700; line-height: 1; text-align: center; }
+.card.red { color: var(--red); }
+.card.back { background: repeating-linear-gradient(45deg, var(--brass-dark) 0 6px, var(--brass) 6px 12px); border: 3px solid var(--card); }
+.card.slot { background: rgba(0,0,0,.18); box-shadow: inset 0 0 0 2px rgba(255,255,255,.08); }
+.card.deal { animation: deal .25s ease-out; }
+@keyframes deal { from { transform: translateY(-14px) scale(.9); opacity: 0; } }
+
+.seat { position: absolute; transform: translate(-50%, -50%); width: 150px; text-align: center; transition: opacity .2s; }
+.seat .cards { display: flex; gap: 4px; justify-content: center; margin-bottom: -10px; position: relative; z-index: 0; }
+.seat .cards .card { width: 44px; height: 63px; }
+.seat .cards .card .corner { display: none; }
+.seat .cards .card .r { font-size: 22px; } .seat .cards .card .s { font-size: 17px; }
+.seat .plate { position: relative; z-index: 1; background: var(--slate-2); border: 2px solid #3c4852; border-radius: 12px; padding: 6px 8px; }
+.seat .who { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seat .meta { font-size: 13px; color: var(--muted); }
+.seat.acting .plate { border-color: var(--brass); box-shadow: 0 0 0 3px rgba(217,169,63,.35); }
+.seat.folded { opacity: .45; }
+.seat.winner .plate { border-color: var(--good); box-shadow: 0 0 0 3px rgba(76,175,122,.4); }
+.seat .said { position: absolute; left: 50%; top: -22px; transform: translateX(-50%); background: var(--card); color: var(--slate);
+  font-size: 13px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; z-index: 2; }
+.bet { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 14px; }
+.chip { width: 20px; height: 20px; border-radius: 50%; background: var(--brass); border: 3px dashed var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.dealer { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%;
+  background: var(--card); color: var(--slate); font-weight: 800; font-size: 13px; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+
+.actions { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; padding: 14px 20px 20px; min-height: 84px; }
+.act { border: 0; border-radius: 10px; padding: 12px 20px; font-weight: 800; font-size: 17px; min-width: 120px; }
+.act.fold { background: #4a5560; color: var(--chalk); }
+.act.call { background: var(--card); color: var(--slate); }
+.act.raise { background: var(--brass); color: var(--slate); }
+.act:disabled { opacity: .4; cursor: not-allowed; }
+.raise-box { display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,.25); padding: 8px 10px; border-radius: 10px; }
+.raise-box input[type=range] { width: 160px; accent-color: var(--brass); }
+.raise-box .preset { border: 0; border-radius: 6px; padding: 5px 8px; background: var(--slate-2); color: var(--chalk); font-size: 13px; }
+.next-hand { font-size: 18px; }
+.status-line { color: var(--muted); }
+
+/* ---------- side panel ---------- */
+aside { background: var(--slate-2); border-left: 1px solid #36424c; display: flex; flex-direction: column; min-height: 0; }
+.panel { padding: 16px 18px; border-bottom: 1px solid #36424c; }
+.panel h2 { margin: 0 0 8px; font-size: 17px; font-weight: 600; color: var(--brass); }
+.coach-msg { font-size: 15px; }
+.math { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 15px; }
+.math dt { color: var(--muted); } .math dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.log { flex: 1; overflow-y: auto; padding: 12px 18px; font-size: 14px; }
+.log p { margin: 0 0 6px; }
+.log .street { color: var(--brass); font-weight: 600; margin-top: 10px; }
+.log .you { color: var(--card); font-weight: 600; }
+.log .result { color: var(--good); font-weight: 600; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--card); color: var(--slate);
+  padding: 10px 16px; border-radius: 8px; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+
+@media (max-width: 900px) {
+  #game { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; }
+  .table-wrap { min-height: 420px; margin: 12px 4px; }
+  .seat { width: 112px; } .seat .who { font-size: 13px; }
+  .card { width: 44px; height: 63px; } .card .r { font-size: 22px; }
+  aside { border-left: 0; }
+  .log { max-height: 260px; }
+}
+@media (prefers-reduced-motion: reduce) { .card.deal { animation: none; } * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<section id="setup">
+  <form class="setup-card" id="setup-form">
+    <h1 class="logo"><span class="tilt">Don't</span><br>Muck It</h1>
+    <p class="tagline">Play hands against bots. When it's your turn, the coach shows the best move and the numbers behind it.</p>
+
+    <fieldset>
+      <legend>Opponents</legend>
+      <div class="seg" id="count">
+        <label><input type="radio" name="count" value="1" checked><span>1</span></label>
+        <label><input type="radio" name="count" value="2"><span>2</span></label>
+        <label><input type="radio" name="count" value="3"><span>3</span></label>
+        <label><input type="radio" name="count" value="4"><span>4</span></label>
+        <label><input type="radio" name="count" value="5"><span>5</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Who's at the table</legend>
+      <div class="opponents" id="opponents"></div>
+    </fieldset>
+
+    <fieldset>
+      <label class="check"><input type="checkbox" id="mystery">
+        <span>Hide their styles<br><span class="hint-text">Bots get seat numbers instead of names, and you work out how they play.</span></span></label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Coaching</legend>
+      <div class="seg">
+        <label><input type="radio" name="mode" value="hint" checked><span>Hint before I act</span></label>
+        <label><input type="radio" name="mode" value="review"><span>Review after I act</span></label>
+      </div>
+    </fieldset>
+
+    <button class="primary" type="submit">Sit down</button>
+
+    <div class="restore">
+      <input id="restore-id" placeholder="Paste a session ID to continue" aria-label="Session ID">
+      <button class="ghost" type="button" id="restore-btn">Continue</button>
+    </div>
+  </form>
+</section>
+
+<section id="game" class="hidden">
+  <header>
+    <span class="name">Don't Muck It</span>
+    <span class="sid" id="sid"></span>
+    <button class="ghost" id="copy-sid" type="button">Copy session ID</button>
+    <div class="mode-toggle" role="group" aria-label="Coaching mode">
+      <button type="button" data-mode="hint">Hint</button>
+      <button type="button" data-mode="review">Review</button>
+    </div>
+    <button class="ghost" id="new-table" type="button">New table</button>
+  </header>
+
+  <main>
+    <div class="table-wrap" id="table-wrap">
+      <div class="felt"></div>
+      <div class="center">
+        <div class="board" id="board"></div>
+        <div class="pot" id="pot"></div>
+      </div>
+    </div>
+    <div class="actions" id="actions"></div>
+  </main>
+
+  <aside>
+    <div class="panel">
+      <h2>Coach</h2>
+      <p class="coach-msg" id="coach-msg">The coach speaks up on your turn.</p>
+    </div>
+    <div class="panel">
+      <h2>Table math</h2>
+      <dl class="math" id="math"></dl>
+    </div>
+    <div class="log" id="log" aria-live="polite"></div>
+  </aside>
+</section>
+
+<div class="toast hidden" id="toast" role="status"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
+const STEP_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 120 : 550;
+let STYLES = [], sid = null, mode = "hint", view = null, busy = false, said = {};
+
+const bb = (chips) => {
+  const v = chips / (view ? view.big_blind : 100);
+  return (Number.isInteger(v) ? v : v.toFixed(1)) + " BB";
+};
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 2200);
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Something went wrong. Try again.");
+  return data;
+}
+
+/* ---------- setup ---------- */
+function renderOpponents() {
+  const n = +document.querySelector("input[name=count]:checked").value;
+  const box = $("opponents");
+  const prev = [...box.querySelectorAll("select")].map((s) => s.value);
+  box.innerHTML = "";
+  for (let i = 0; i < n; i++) {
+    const row = document.createElement("div");
+    row.className = "opp-row";
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", `Seat ${i + 2} style`);
+    STYLES.forEach((s) => sel.add(new Option(s.label, s.key)));
+    sel.value = prev[i] || STYLES[(i + 4) % STYLES.length].key;
+    const blurb = document.createElement("div");
+    blurb.className = "opp-blurb";
+    const setBlurb = () => (blurb.textContent = STYLES.find((s) => s.key === sel.value).blurb);
+    sel.onchange = setBlurb; setBlurb();
+    row.innerHTML = `<span>Seat ${i + 2}</span>`;
+    row.append(sel, blurb);
+    box.append(row);
+  }
+}
+
+async function startGame(data) {
+  sid = data.session_id; mode = data.mode; view = data.view;
+  localStorage.setItem("dmi_session", sid);
+  $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
+  $("sid").textContent = "Session " + sid.slice(0, 6) + "…";
+  setModeButtons(); $("log").innerHTML = ""; said = {};
+  render();
+}
+
+$("setup-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const botsPicked = [...$("opponents").querySelectorAll("select")].map((s) => s.value);
+  try {
+    const data = await api("/api/table", { bots: botsPicked,
+      mode: document.querySelector("input[name=mode]:checked").value, mystery: $("mystery").checked });
+    await startGame(data);
+    await deal();
+  } catch (err) { toast(err.message); }
+};
+
+$("restore-btn").onclick = async () => {
+  const id = $("restore-id").value.trim();
+  if (!id) return toast("Paste a session ID first.");
+  try { await startGame(await api(`/api/table/${encodeURIComponent(id)}`)); }
+  catch (err) { toast(err.message); }
+};
+
+/* ---------- header ---------- */
+function setModeButtons() {
+  document.querySelectorAll(".mode-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+}
+document.querySelectorAll(".mode-toggle button").forEach((b) => (b.onclick = async () => {
+  mode = b.dataset.mode; setModeButtons();
+  try { await api(`/api/table/${sid}/mode`, { mode }); } catch (err) { toast(err.message); }
+}));
+$("copy-sid").onclick = async () => { await navigator.clipboard.writeText(sid); toast("Session ID copied"); };
+$("new-table").onclick = () => { $("game").classList.add("hidden"); $("setup").classList.remove("hidden"); };
+
+/* ---------- rendering ---------- */
+function cardEl(code, cls = "") {
+  const d = document.createElement("div");
+  if (!code) { d.className = "card back " + cls; return d; }
+  const r = code[0] === "T" ? "10" : code[0], s = code[1];
+  d.className = "card " + cls + (s === "h" || s === "d" ? " red" : "");
+  d.setAttribute("aria-label", `${r} of ${{ s: "spades", h: "hearts", d: "diamonds", c: "clubs" }[s]}`);
+  d.innerHTML = `<span class="corner">${r}<br>${SUIT[s]}</span><div><div class="r">${r}</div><div class="s">${SUIT[s]}</div></div>`;
+  return d;
+}
+
+function seatSpot(i, n, rx = 44, ry = 41) {
+  const a = Math.PI / 2 + (i * 2 * Math.PI) / n; // seat 0 (you) at the bottom
+  return { x: 50 + rx * Math.cos(a), y: 50 + ry * Math.sin(a) };
+}
+
+let lastBoard = 0;
+function render() {
+  const wrap = $("table-wrap");
+  wrap.querySelectorAll(".seat,.bet,.dealer").forEach((el) => el.remove());
+  const n = view.seats.length;
+  const winners = view.result ? view.result.winners : [];
+  view.seats.forEach((s, i) => {
+    const p = seatSpot(i, n);
+    const el = document.createElement("div");
+    el.className = "seat" + (view.actor === s.seat ? " acting" : "") + (s.folded ? " folded" : "") + (winners.includes(s.seat) ? " winner" : "");
+    el.style.left = p.x + "%"; el.style.top = p.y + "%";
+    const cards = document.createElement("div"); cards.className = "cards";
+    const inHand = view.hand > 0 && !s.folded && (view.street !== "over" || s.cards);
+    if (inHand) (s.cards || [null, null]).forEach((c) => cards.append(cardEl(c)));
+    const sub = [s.position, s.style].filter(Boolean).join(", ");
+    el.innerHTML = `${said[s.seat] ? `<div class="said">${said[s.seat]}</div>` : ""}`;
+    el.append(cards);
+    const plate = document.createElement("div"); plate.className = "plate";
+    plate.innerHTML = `<div class="who">${s.name}</div><div class="meta">${bb(s.stack)}${sub ? " · " + sub : ""}</div>`;
+    el.append(plate); wrap.append(el);
+    if (s.bet > 0) {
+      const b = seatSpot(i, n, 25, 22);
+      const bet = document.createElement("div"); bet.className = "bet";
+      bet.style.left = b.x + "%"; bet.style.top = b.y + "%";
+      bet.innerHTML = `<span class="chip"></span>${bb(s.bet)}`;
+      wrap.append(bet);
+    }
+    if (view.hand > 0 && s.seat === view.button) {
+      const d = seatSpot(i, n, 33, 30);
+      const btn = document.createElement("div"); btn.className = "dealer"; btn.textContent = "D";
+      btn.style.left = (d.x + 6) + "%"; btn.style.top = d.y + "%"; btn.setAttribute("aria-label", "Dealer button");
+      wrap.append(btn);
+    }
+  });
+  const board = $("board"); board.innerHTML = "";
+  view.board.forEach((c, i) => board.append(cardEl(c, i >= lastBoard ? "deal" : "")));
+  for (let i = view.board.length; i < 5; i++) board.append(Object.assign(document.createElement("div"), { className: "card slot" }));
+  lastBoard = view.board.length;
+  $("pot").innerHTML = view.pot ? `Pot ${bb(view.pot)}` : (view.result ? "" : "");
+  renderActions(); renderMath();
+}
+
+function renderActions() {
+  const box = $("actions"); box.innerHTML = "";
+  if (busy) return;
+  const lg = view.legal;
+  if (!lg) {
+    if (view.street === "over" || view.hand === 0) {
+      const b = Object.assign(document.createElement("button"), { className: "primary next-hand", textContent: view.hand ? "Deal next hand" : "Deal" });
+      b.onclick = deal; box.append(b); b.focus();
+    }
+    return;
+  }
+  const fold = Object.assign(document.createElement("button"), { className: "act fold", textContent: "Fold" });
+  fold.disabled = !lg.can_fold; fold.onclick = () => act("fold");
+  const call = Object.assign(document.createElement("button"), { className: "act call",
+    textContent: lg.can_check ? "Check" : `Call ${bb(lg.to_call)}` });
+  call.onclick = () => act(lg.can_check ? "check" : "call");
+  box.append(fold, call);
+  if (lg.can_raise) {
+    const raiseWord = view.street !== "preflop" && Math.max(...view.seats.map((s) => s.bet)) === 0 ? "Bet" : "Raise to";
+    const rb = document.createElement("div"); rb.className = "raise-box";
+    const slider = Object.assign(document.createElement("input"), { type: "range", min: lg.min_raise_to, max: lg.max_raise_to, step: 50, value: lg.min_raise_to });
+    slider.setAttribute("aria-label", "Raise amount");
+    const go = Object.assign(document.createElement("button"), { className: "act raise" });
+    const sync = () => (go.textContent = `${raiseWord} ${bb(+slider.value)}`);
+    slider.oninput = sync; sync();
+    go.onclick = () => act("raise", +slider.value);
+    const maxBet = Math.max(...view.seats.map((s) => s.bet));
+    const presets = [["½ pot", 0.5], ["Pot", 1], ["All in", null]];
+    presets.forEach(([label, f]) => {
+      const p = Object.assign(document.createElement("button"), { className: "preset", textContent: label, type: "button" });
+      p.onclick = () => {
+        const v = f === null ? lg.max_raise_to : maxBet + lg.to_call + f * (view.pot + lg.to_call);
+        slider.value = Math.max(lg.min_raise_to, Math.min(lg.max_raise_to, Math.round(v / 50) * 50)); sync();
+      };
+      rb.append(p);
+    });
+    rb.append(slider);
+    box.append(rb, go);
+  }
+}
+
+function renderMath() {
+  const lg = view.legal, me = view.seats[0];
+  const rows = [["Your stack", bb(me.stack)], ["Pot", view.pot ? bb(view.pot) : "–"]];
+  if (lg) {
+    rows.push(["To call", lg.to_call ? bb(lg.to_call) : "Nothing, you can check"]);
+    if (lg.to_call) rows.push(["Share of final pot you'd put in", Math.round((100 * lg.to_call) / (view.pot + lg.to_call)) + "%"]);
+  }
+  $("math").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+}
+
+/* ---------- log ---------- */
+const STREET_LABEL = { 0: "Preflop", 1: "Flop", 2: "Turn", 3: "River" };
+function logLine(html, cls = "") { const p = document.createElement("p"); p.className = cls; p.innerHTML = html; $("log").append(p); $("log").scrollTop = 1e9; }
+function describe(ev) {
+  const who = ev.seat === 0 ? "You" : ev.name;
+  const amt = ev.amount ? " " + bb(ev.amount) : "";
+  const word = { fold: "fold", check: "check", call: "call", bet: "bet", raise: "raise to" }[ev.action];
+  const verb = ev.seat === 0 ? word : { fold: "folds", check: "checks", call: "calls", bet: "bets", raise: "raises to" }[ev.action];
+  return `${who} ${verb}${amt}${ev.all_in ? " (all in)" : ""}`;
+}
+function shortSaid(ev) {
+  return { fold: "Fold", check: "Check", call: "Call", bet: "Bet " + bb(ev.amount), raise: "Raise " + bb(ev.amount) }[ev.action] + (ev.all_in ? " · all in" : "");
+}
+function logEvent(ev) {
+  if (ev.action === "board") { logLine(`${STREET_LABEL[ev.street]}: ${ev.cards.join(" ")}`, "street"); said = {}; return; }
+  if (ev.action === "end" || ev.action === "deal") return;
+  said[ev.seat] = shortSaid(ev);
+  logLine(describe(ev), ev.seat === 0 ? "you" : "");
+}
+function logResult() {
+  const r = view.result; if (!r) return;
+  const names = r.winners.map((s) => (s === 0 ? "You" : view.seats[s].name));
+  const won = r.payoffs[r.winners[0]];
+  const verb = names.length > 1 ? "split the pot" : names[0] === "You" ? "win the pot" : "wins the pot";
+  logLine(`${names.join(" and ")} ${verb}${r.showdown ? " at showdown" : ""} (+${bb(won)}).`, "result");
+  if (r.showdown) Object.entries(r.shown).forEach(([s, cards]) => +s !== 0 && logLine(`${view.seats[s].name} showed ${cards.join(" ")}`));
+}
+
+/* ---------- play ---------- */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function playSteps(steps) {
+  for (const st of steps) {
+    const prevBoard = view.board.length;
+    view = st.view; logEvent(st.event);
+    if (view.board.length > prevBoard && st.event.action !== "board") {
+      logLine(`${STREET_LABEL[Math.min(3, view.board.length - 2)]}: ${view.board.join(" ")}`, "street"); said = {};
+    }
+    render(); await sleep(STEP_MS);
+  }
+}
+
+async function deal() {
+  if (busy) return; busy = true; render();
+  try {
+    const data = await api(`/api/table/${sid}/deal`, {});
+    said = {}; lastBoard = 0; view = data.start;
+    logLine(`Hand ${view.hand}`, "street");
+    logLine(`You're ${view.seats[0].position} with ${view.seats[0].cards.join(" ")}`, "you");
+    render(); await sleep(STEP_MS);
+    await playSteps(data.steps);
+    view = data.view;
+  } catch (err) { toast(err.message); }
+  busy = false; render(); logResult();
+}
+
+async function act(action, amount) {
+  if (busy) return; busy = true; render();
+  try {
+    const data = await api(`/api/table/${sid}/act`, { action, amount });
+    await playSteps(data.steps);
+    view = data.view;
+  } catch (err) { toast(err.message); }
+  busy = false; render(); logResult();
+}
+
+/* ---------- boot ---------- */
+(async () => {
+  STYLES = await api("/api/styles");
+  document.querySelectorAll("input[name=count]").forEach((r) => (r.onchange = renderOpponents));
+  renderOpponents();
+  const saved = localStorage.getItem("dmi_session");
+  if (saved) $("restore-id").value = saved;
+})();
+</script>
+</body>
+</html>
