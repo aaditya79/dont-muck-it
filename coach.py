@@ -343,6 +343,12 @@ def template_claims(spot: Spot) -> list[Claim]:
 
 # ---- one turn of coaching --------------------------------------------------------------
 
+def count_provider_error(ctx: CoachContext, error: Exception) -> None:
+    text = str(error)
+    limited = "429" in text or "RESOURCE_EXHAUSTED" in text or "RateLimit" in type(error).__name__
+    ctx.tokens.update(provider_errors=1, rate_limited=int(limited))
+
+
 async def _run_agent(route: Route, make_model: Callable[[str], Model], prompt: str, ctx: CoachContext):
     """Run the agent once. Model errors (429s, timeouts) back off, then move to the other model."""
     first, other = route.models
@@ -360,6 +366,7 @@ async def _run_agent(route: Route, make_model: Callable[[str], Model], prompt: s
             raise
         except Exception as e:  # anything the provider or the SDK throws: try the next option
             last_error = e
+            count_provider_error(ctx, e)
     raise last_error
 
 
@@ -405,7 +412,8 @@ def _info(ctx: CoachContext, route: Route, status: str, started: float, **where)
             "model": ctx.model if answered else None,
             "effort": route.effort if answered and ctx.model == route.models[0] else None,
             "seconds": round(time.perf_counter() - started, 2),
-            "model_requests": 0, "input_tokens": 0, "output_tokens": 0, **ctx.tokens}
+            "model_requests": 0, "input_tokens": 0, "output_tokens": 0,
+            "provider_errors": 0, "rate_limited": 0, **ctx.tokens}
 
 
 async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Model] | None = None) -> Coaching:

@@ -70,7 +70,7 @@ def test_a_sourced_answer_passes(table):
     assert result.record() == {
         "hand": 1, "street": "preflop", "mode": "hint", "route": route.kind, "gap_bb": route.gap_bb,
         "model": route.models[0], "effort": route.effort, "seconds": result.info["seconds"],
-        "model_requests": 3, "input_tokens": 0, "output_tokens": 0,
+        "model_requests": 3, "input_tokens": 0, "output_tokens": 0, "provider_errors": 0, "rate_limited": 0,
         "status": "passed", "first_draft_blocked": False, "first_draft_reasons": [], "blocked_answers": 0,
         "template": False, "claims_shown": 2, "invented_numbers_caught": 0, "wrong_columns_caught": 0,
         "spelled_numbers_caught": 0, "wrong_moves_caught": 0, "overclaims_caught": 0,

@@ -129,6 +129,65 @@ def test_full_never_shows_a_wrong_move_and_reports_what_it_blocked():
     assert summary["template_fallback_rate"] == "1/3 (33%)"
     assert (summary["invented_numbers_caught"], summary["wrong_moves_caught"]) == (1, 2)
     assert "wrong_move_rate" not in summary  # not compared: it is 0 by construction
+    assert summary["pass@1"] == "1/3 (33%)" and summary["pass_means"] == "first draft not blocked"
+
+
+def test_repeats_give_pass_at_1_and_pass_to_the_k():
+    _, s = solved()
+    right = {"move": s.best["move"], "raise_to_bb": s.best["raise_to_bb"], "reasons": ["Fine."]}
+    wrong = {**wrong_pick(s), "reasons": ["Hm."]}
+    other = GOLD[1]
+    _, s2 = gold.solve(other)
+    right2 = {"move": s2.best["move"], "raise_to_bb": s2.best["raise_to_bb"], "reasons": ["Fine."]}
+    # Spot 1 passes 2 of 3 times, spot 2 passes 3 of 3.
+    made, make = models([right], [wrong], [right], [right2], [right2], [right2])
+    stamp = {"run_id": "r1", "timestamp": "t", "git_commit": "abc1234", "git_dirty": False}
+    records = asyncio.run(run.run_arm("alone", [SPOT, other], make, "some-model", repeats=3, stamp=stamp))
+    assert [(r["id"], r["repeat"]) for r in records] == [(SPOT["id"], 1), (SPOT["id"], 2), (SPOT["id"], 3),
+                                                         (other["id"], 1), (other["id"], 2), (other["id"], 3)]
+    for r in records:  # every record says which run, commit, model, effort, arm, spot and repeat it is
+        assert {"run_id", "timestamp", "git_commit", "model", "effort", "arm", "id", "repeat"} <= set(r)
+        assert (r["run_id"], r["git_commit"], r["model"], r["arm"]) == ("r1", "abc1234", "some-model", "alone")
+    summary = run.summarize("alone", records)
+    assert (summary["spots"], summary["repeats"], summary["runs"]) == (2, 3, 6)
+    assert summary["pass@1"] == "5/6 (83%)" and summary["pass^3"] == "1/2 (50%)"
+
+
+def test_the_wrong_move_rate_is_also_given_for_the_natural_mix():
+    def rows(kind, n, wrong):
+        return [{"id": f"{kind}{i}", "answered": True, "best_kind": kind, "wrong_move": i < wrong, "seconds": 1.0,
+                 "model_requests": 1, "input_tokens": 0, "output_tokens": 0, "provider_errors": 0, "rate_limited": 0,
+                 "answers_with_unsourced_numbers": False} for i in range(n)]
+    # All in is wrong every time and is a third of this set, but only 56 of 385 spots in play.
+    records = rows("all in", 4, 4) + rows("raise", 2, 0) + rows("call", 2, 0) + rows("fold", 2, 1) + rows("check", 2, 0)
+    summary = run.summarize("alone", records)
+    assert summary["wrong_move_rate"] == "5/12 (42%)"
+    assert summary["wrong_move_rate_natural_mix"] == f"{100 * (56 * 1.0 + 87 * 0.5) / 385:.0f}%" == "26%"
+    assert summary["wrong_move_by_best_kind"]["all in"] == "4/4 (100%)"
+    assert run.summarize("alone", rows("call", 2, 1))["wrong_move_rate_natural_mix"] is None  # kinds missing
+
+
+def test_a_run_never_writes_into_an_earlier_runs_folder(tmp_path, monkeypatch):
+    folder, stamp = run.new_run(tmp_path)
+    assert folder == tmp_path / stamp["run_id"] and folder.is_dir()
+    assert stamp["run_id"].endswith(stamp["git_commit"]) and stamp["timestamp"].endswith("+00:00")
+
+    same_second = run.datetime.fromisoformat(stamp["timestamp"])
+
+    class Frozen:  # the same second and commit again: the same run id
+        @staticmethod
+        def now(tz):
+            return same_second
+    monkeypatch.setattr(run, "datetime", Frozen)
+    with pytest.raises(FileExistsError):
+        run.new_run(tmp_path)
+
+
+def test_rate_limits_are_counted():
+    made, make = models([RuntimeError("429 RESOURCE_EXHAUSTED"), RuntimeError("503"), {"move": "fold", "raise_to_bb": None, "reasons": []}])
+    (record,) = asyncio.run(run.run_arm("alone", [SPOT], lambda name: made[0], "some-model"))
+    assert record["answered"] and (record["provider_errors"], record["rate_limited"]) == (2, 1)
+    assert run.summarize("alone", [record])["rate_limited_429"] == 1
 
 
 def test_a_model_failure_is_recorded_not_raised():
@@ -140,4 +199,4 @@ def test_a_model_failure_is_recorded_not_raised():
 
 def test_the_runner_calls_nothing_without_live():
     out = subprocess.run([sys.executable, "evals/run.py", "--limit", "5"], capture_output=True, text=True, check=True).stdout
-    assert "5 gold spots x 3 arm(s) = 15 coach runs" in out and "Nothing was called" in out
+    assert "5 gold spots x 3 arm(s) x 3 repeat(s) = 45 coach runs" in out and "Nothing was called" in out

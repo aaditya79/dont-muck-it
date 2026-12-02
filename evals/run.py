@@ -9,16 +9,25 @@ the move to be code's best move, so its wrong-move rate is 0 by construction; wh
 reports is how often the first draft was blocked (and why), how often code had to write the
 answer, and how many invented numbers were caught.
 
+Every spot runs `--repeats` times (default 3) in every arm, so the report has pass@1 (the
+share of single runs that pass) and pass^3 (the share of spots where all 3 runs pass).
+"Pass" is: the right move (alone, text2sql), or a first draft the guard let through (full).
+
+Each run writes to its own folder, evals/results/<run_id>/, and never to an existing one.
+Every record carries the run id, time, git commit, model, effort, arm, spot id and repeat.
+
     uv run python evals/run.py                      # shows the plan; calls no model
-    uv run python evals/run.py --live               # all three arms on all 60 spots (costs money)
-    uv run python evals/run.py --live --arm full --limit 5
+    uv run python evals/run.py --live               # 60 spots x 3 arms x 3 repeats (costs money)
+    uv run python evals/run.py --live --limit 5 --repeats 1
 """
 
 import argparse
 import asyncio
 import json
+import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from collections import Counter
 from pathlib import Path
 from typing import Callable, Literal
@@ -37,6 +46,10 @@ from poker.engine import Table  # noqa: E402
 
 ARMS = ("alone", "text2sql", "full")
 RESULTS = Path(__file__).parent / "results"
+PARALLEL = 3  # runs at a time: the same cap the coach uses, so no run sits waiting inside its timer
+# How often each kind of move was best in 385 spots from random play (PLAN.md, Dec 1). The gold set
+# has more all-ins than this, so the overall wrong-move rate is also given reweighted to this mix.
+NATURAL_MIX = {"all in": 56, "raise": 124, "call": 56, "fold": 87, "check": 62}
 
 
 class Pick(BaseModel):
@@ -80,6 +93,7 @@ async def _run(agent: Agent, prompt: str, ctx: coach.CoachContext):
             return result.final_output
         except Exception as e:
             last = e
+            coach.count_provider_error(ctx, e)
     raise last
 
 
@@ -87,8 +101,9 @@ def _base(g: dict, arm: str, model: str | None, started: float, ctx: coach.Coach
     e = g["expect"]
     return {"id": g["id"], "arm": arm, "bots": len(g["bots"]), "street": e["street"], "best_kind": e["best_kind"],
             "best_move": e["best_move"], "gap_bb": e["gap_bb"], "model": model,
-            "seconds": round(time.perf_counter() - started, 2),
-            "model_requests": 0, "input_tokens": 0, "output_tokens": 0, **(ctx.tokens if ctx else {})}
+            "effort": None, "seconds": round(time.perf_counter() - started, 2),
+            "model_requests": 0, "input_tokens": 0, "output_tokens": 0, "provider_errors": 0, "rate_limited": 0,
+            **(ctx.tokens if ctx else {})}
 
 
 async def run_alone(g: dict, make_model: Callable[[str], Model], model: str) -> dict:
@@ -135,11 +150,24 @@ async def run_full(g: dict, make_model: Callable[[str], Model] | None, model: st
 
 
 RUNNERS = {"alone": run_alone, "text2sql": run_text2sql, "full": run_full}
+PASSED = {  # what "pass" means in each arm
+    "alone": lambda r: not r["wrong_move"],
+    "text2sql": lambda r: not r["wrong_move"],
+    "full": lambda r: r["status"] == "passed",
+}
 
 
-async def run_arm(arm: str, spots: list[dict], make_model=None, model: str = coach.MODEL) -> list[dict]:
-    make_model = make_model or coach.litellm_model
-    return list(await asyncio.gather(*(RUNNERS[arm](g, make_model, model) for g in spots)))
+async def run_arm(arm: str, spots: list[dict], make_model=None, model: str = coach.MODEL,
+                  repeats: int = 1, stamp: dict | None = None) -> list[dict]:
+    """Every spot `repeats` times. `stamp` (run id, time, commit) is put on every record."""
+    make_model, gate = make_model or coach.litellm_model, asyncio.Semaphore(PARALLEL)
+
+    async def one(g: dict, repeat: int) -> dict:
+        async with gate:
+            record = await RUNNERS[arm](g, make_model, model)
+        return {**(stamp or {}), "repeat": repeat, **record}
+
+    return list(await asyncio.gather(*(one(g, k) for g in spots for k in range(1, repeats + 1))))
 
 
 # ---- counting ----------------------------------------------------------------------
@@ -149,15 +177,39 @@ def _rate(rows: list[dict], key) -> str:
     return f"{hits}/{len(rows)} ({100 * hits / len(rows):.0f}%)" if rows else "0/0"
 
 
+def _reweighted(done: list[dict]) -> str | None:
+    """The wrong-move rate if the kinds of best move came up as often as they do in play."""
+    kinds = {k: [r for r in done if r["best_kind"] == k] for k in NATURAL_MIX}
+    if not all(kinds.values()):
+        return None  # a kind with no spots can't be reweighted
+    rate = sum(NATURAL_MIX[k] * sum(r["wrong_move"] for r in rows) / len(rows) for k, rows in kinds.items())
+    return f"{100 * rate / sum(NATURAL_MIX.values()):.0f}%"
+
+
 def summarize(arm: str, records: list[dict]) -> dict:
     done = [r for r in records if r["answered"]]
-    out = {"arm": arm, "spots": len(records), "answered": len(done),
-           "median_seconds": sorted(r["seconds"] for r in records)[len(records) // 2] if records else None,
-           "input_tokens": sum(r["input_tokens"] for r in records), "output_tokens": sum(r["output_tokens"] for r in records)}
+    seconds = sorted(r["seconds"] for r in records)
+    by_spot: dict[str, list[dict]] = {}
+    for r in records:
+        by_spot.setdefault(r["id"], []).append(r)
+    k = max((len(rows) for rows in by_spot.values()), default=0)
+    passed = lambda r: r["answered"] and PASSED[arm](r)  # noqa: E731
+    out = {"arm": arm, "spots": len(by_spot), "repeats": k, "runs": len(records), "answered": len(done),
+           "pass_means": {"alone": "right move", "text2sql": "right move", "full": "first draft not blocked"}[arm],
+           "pass@1": _rate(records, passed),
+           f"pass^{k}": _rate(list(by_spot.values()), lambda rows: all(passed(r) for r in rows)),
+           "model_requests": sum(r["model_requests"] for r in records),
+           "input_tokens": sum(r["input_tokens"] for r in records),
+           "output_tokens": sum(r["output_tokens"] for r in records),
+           "seconds_median": seconds[len(seconds) // 2] if seconds else None,
+           "seconds_max": seconds[-1] if seconds else None,
+           "provider_errors": sum(r["provider_errors"] for r in records),
+           "rate_limited_429": sum(r["rate_limited"] for r in records)}
     if arm in ("alone", "text2sql"):
         out["wrong_move_rate"] = _rate(done, lambda r: r["wrong_move"])
-        out["wrong_move_by_best_kind"] = {k: _rate([r for r in done if r["best_kind"] == k], lambda r: r["wrong_move"])
-                                          for k in sorted({r["best_kind"] for r in done})}
+        out["wrong_move_rate_natural_mix"] = _reweighted(done)
+        out["wrong_move_by_best_kind"] = {kind: _rate([r for r in done if r["best_kind"] == kind], lambda r: r["wrong_move"])
+                                          for kind in sorted({r["best_kind"] for r in done})}
     if arm == "alone":
         out["answers_with_unsourced_numbers"] = _rate(done, lambda r: r["answers_with_unsourced_numbers"])
     if arm == "text2sql":
@@ -171,8 +223,39 @@ def summarize(arm: str, records: list[dict]) -> dict:
         out["invented_numbers_caught"] = sum(r["invented_numbers_caught"] for r in done)
         out["wrong_moves_caught"] = sum(r["wrong_moves_caught"] for r in done)
         out["wrong_columns_caught"] = sum(r["wrong_columns_caught"] for r in done)
-        out["by_route"] = dict(Counter(f"{r['route']}:{r['status']}" for r in done))
+        out["by_route"] = dict(Counter(f"{r['route']}:{r['model'] and r['model'].split('/')[-1]}:{r['effort']}:{r['status']}"
+                                       for r in done))
     return out
+
+
+# ---- one run, in its own folder ----------------------------------------------------
+
+def _git(*args: str) -> str:
+    return subprocess.run(["git", *args], capture_output=True, text=True, cwd=Path(__file__).parent).stdout.strip()
+
+
+def new_run(results: Path = RESULTS) -> tuple[Path, dict]:
+    """A fresh folder and the stamp for its records. An existing folder is never reused."""
+    now = datetime.now(timezone.utc)
+    commit = _git("rev-parse", "--short", "HEAD") or "nogit"
+    run_id = f"{now:%Y%m%d-%H%M%S}-{commit}"
+    folder = results / run_id
+    folder.mkdir(parents=True, exist_ok=False)  # raises rather than write over an earlier run
+    return folder, {"run_id": run_id, "timestamp": now.isoformat(timespec="seconds"), "git_commit": commit,
+                    "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no"))}
+
+
+def report(stamp: dict, args: dict, summaries: list[dict]) -> str:
+    lines = [f"# Eval run {stamp['run_id']}", "",
+             f"- When: {stamp['timestamp']} (UTC)",
+             f"- Code: commit {stamp['git_commit']}" + (" with uncommitted changes" if stamp["git_dirty"] else ""),
+             f"- Spots: {args['spots']} of the gold set, {args['repeats']} run(s) each",
+             f"- Models: {args['model']} for alone and text2sql; the coach's own routing for full "
+             f"(close spots at {coach.CLOSE_EFFORT} effort)", ""]
+    for s in summaries:
+        lines += [f"## {s['arm']}", ""] + [f"- {k}: {json.dumps(v) if isinstance(v, dict) else v}"
+                                           for k, v in s.items() if k != "arm"] + [""]
+    return "\n".join(lines)
 
 
 def main() -> None:
@@ -180,22 +263,30 @@ def main() -> None:
     ap.add_argument("--live", action="store_true", help="call the real models (costs money)")
     ap.add_argument("--arm", choices=(*ARMS, "all"), default="all")
     ap.add_argument("--limit", type=int, help="only the first N spots")
+    ap.add_argument("--repeats", type=int, default=3, help="runs per spot (default 3, for pass^3)")
     ap.add_argument("--model", default=coach.MODEL, help="model for the alone and text2sql arms")
     args = ap.parse_args()
     spots, arms = gold.load()[: args.limit], ARMS if args.arm == "all" else (args.arm,)
+    runs = len(spots) * len(arms) * args.repeats
     if not args.live:
-        print(f"{len(spots)} gold spots x {len(arms)} arm(s) = {len(spots) * len(arms)} coach runs "
+        print(f"{len(spots)} gold spots x {len(arms)} arm(s) x {args.repeats} repeat(s) = {runs} coach runs "
               f"(about 1 model request each for alone, 3 to 5 for the others).\n"
               f"Nothing was called. Add --live to run it.")
         return
-    RESULTS.mkdir(exist_ok=True)
+    folder, stamp = new_run()
+    plan = {"spots": len(spots), "repeats": args.repeats, "arms": list(arms), "model": args.model,
+            "close_effort": coach.CLOSE_EFFORT, "spot_ids": [g["id"] for g in spots]}
+    (folder / "meta.json").write_text(json.dumps({**stamp, **plan}, indent=1) + "\n")
     summaries = []
     for arm in arms:
-        records = asyncio.run(run_arm(arm, spots, model=args.model))
-        (RESULTS / f"{arm}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
-        summaries.append(summarize(arm, records))
+        started = time.perf_counter()
+        records = asyncio.run(run_arm(arm, spots, model=args.model, repeats=args.repeats, stamp=stamp))
+        (folder / f"{arm}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+        summaries.append({**summarize(arm, records), "wall_seconds": round(time.perf_counter() - started, 1)})
         print(json.dumps(summaries[-1], indent=1), flush=True)
-    (RESULTS / "summary.json").write_text(json.dumps(summaries, indent=1) + "\n")
+    (folder / "summary.json").write_text(json.dumps({**stamp, **plan, "arms_summary": summaries}, indent=1) + "\n")
+    (folder / "report.md").write_text(report(stamp, plan, summaries))
+    print(f"\nResults are in {folder}")
 
 
 if __name__ == "__main__":
