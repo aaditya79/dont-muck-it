@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 import leaks
 from poker.engine import STREETS
-from poker.spot import TABLES, Spot, describe
+from poker.spot import RULES, TABLES, Spot, describe
 
 BLOCKED = {"hole_cards"}
 ALLOWED = set(TABLES) - BLOCKED
@@ -240,6 +240,9 @@ def matches(token: str, value: float) -> bool:
     return abs(abs(value) - float(token)) <= 0.5 * 10 ** -decimals + 1e-9
 
 
+_RULE_CONSTANTS = re.compile("|".join(rf"(?<![\d.]){re.escape(f'{value:g}')}(?:\.0+)? ?{unit}\b" for _, value, unit, _ in RULES), re.IGNORECASE)
+
+
 def unsourced_numbers(text: str, values: list[float]) -> list[str]:
     """Numbers written in the text that match none of the values."""
     text = _NOT_NUMBERS.sub(" ", text.replace(",", ""))
@@ -283,6 +286,43 @@ def _meaning(name: str, pattern: str, columns: str, rule: str) -> Meaning:
 
 
 _PCT = r"(?:%|percent)"
+# The price of a call said as the equity it needs: "need 29% to call", "requires 25% equity", "the equity needed".
+_SAME_SENTENCE = r"(?:[^.;]|\.\d)*?"  # anything up to the end of the sentence; a decimal point doesn't end it
+_PRICE_WORDS = (rf"\b(?:needs?|requires?)\b{_SAME_SENTENCE}\bto (?:call|continue)\b|\b(?:needs?|requires?)\b{_SAME_SENTENCE}\bequity\b"
+                r"|\bequity (?:needed|required)\b|\b(?:needed|required) equity\b")
+# The player's actual chance to win, as opposed to the equity a call needs.
+_ACTUAL_EQUITY = re.compile(r"\byou(?:r| have| win)\b[^;]{0,12}?\b(?:equity|chance)\b(?! (?:needed|required))|\byou win\b|\bwins?\b|"
+                            r"\bchance (?:to win|of winning)\b|\b(?:your|our|my|the hand's) equity\b(?! (?:needed|required))|\bequity (?:is|of your)\b",
+                            re.IGNORECASE)
+_PRICE = re.compile(r"\bpot odds\b|\bprice\b|\bbreak[- ]even\b|" + _PRICE_WORDS, re.IGNORECASE)
+_CONTRAST = re.compile(r"\b(?:but|while|whereas|versus|vs|and|so|which is|compared (?:with|to)|below|above|under|over|"
+                       r"(?:less|more|lower|higher|greater) than)\b|[,;:]", re.IGNORECASE)
+
+
+def price_against_equity(text: str, row: dict, key: str) -> bool:
+    """May a sentence that talks about both the price of a call and equity cite `key`?
+
+    Two honest shapes exist. The price said as needed equity ("the pot odds require 25% equity to
+    call") is one number and must cite spot.pot_odds_pct. A comparison ("you win 9.4% of the time
+    but need 29% to call") has both cells of the spot row, each in its own half of the sentence,
+    and may cite either. Anything else ("your equity is 40% at these pot odds") is still blocked.
+    """
+    if key not in ("spot.pot_odds_pct", "spot.equity_pct"):
+        return False
+    if not _ACTUAL_EQUITY.search(text):  # equity only as what the call needs
+        return key == "spot.pot_odds_pct"
+    equity, price = row.get("equity_pct"), row.get("pot_odds_pct")
+    if not isinstance(equity, (int, float, Decimal)) or not isinstance(price, (int, float, Decimal)):
+        return False  # the query didn't read both cells, so the comparison can't be checked
+    has = lambda part, v: any(matches(t, float(v)) for t in _NUMBER.findall(_NOT_NUMBERS.sub(" ", part.replace(",", ""))))
+    parts = [p for p in _CONTRAST.split(text) if p.strip()]
+    mine = [p for p in parts if _ACTUAL_EQUITY.search(p) and not _PRICE.search(p)]
+    cost = [p for p in parts if _PRICE.search(p) and not _ACTUAL_EQUITY.search(p)]
+    same = abs(float(equity) - float(price)) < 0.05
+    return (any(has(p, equity) and (same or not has(p, price)) for p in mine)
+            and any(has(p, price) and (same or not has(p, equity)) for p in cost))
+
+
 MEANINGS = [
     _meaning("when called",
              r"\b(?:if|when|once) (?!you\b|i\b|we\b)[\w' ]{1,30}? calls?\b|\b(?:is|are|get|gets|if|when) called\b",
@@ -293,8 +333,9 @@ MEANINGS = [
              "fold_chance.fold_pct scouting.folded_to_bet_pct",
              "how often an opponent will fold to this move: only fold_chance.fold_pct. "
              "How often they have folded to bets so far this session: scouting.folded_to_bet_pct."),
-    _meaning("pot odds", r"\bpot odds\b|\bprice\b|\bbreak[- ]even\b", "spot.pot_odds_pct",
-             '"pot odds", "price", or "break even": only spot.pot_odds_pct.'),
+    _meaning("pot odds", r"\bpot odds\b|\bprice\b|\bbreak[- ]even\b|" + _PRICE_WORDS, "spot.pot_odds_pct",
+             '"pot odds", "price", "break even", or the equity a call needs ("need 29% to call"): only '
+             "spot.pot_odds_pct."),
     _meaning("chance to win",
              rf"\bequity\b|\bchance (?:to win|of winning)\b|\bwins?\b.*?{_PCT}|{_PCT}.*?\bwins?\b",
              "spot.equity_pct equity.equity_pct actions.equity_when_called",
@@ -355,7 +396,8 @@ def check_claim(ledger: Ledger, c: Claim, aggregates_ok: bool = False) -> list[t
 
     problems = []
     text = _NOT_NUMBERS.sub(" ", c.text.replace(",", ""))
-    extra = unsourced_numbers(c.text, numbers_in(row.values()))  # other cells of the row may give context
+    # other cells of the row may give context, and so may a rule constant written with its unit ("3 BB")
+    extra = unsourced_numbers(_RULE_CONSTANTS.sub(" ", c.text), numbers_in(row.values()))
     if abs(float(cell) - c.value) > 0.005:  # one made-up number is reported once
         problems.append(("invented_number", f"value {c.value:g} is not the cell {key} in row {c.row_id}, which is {cell:g}."))
     elif extra:
@@ -364,6 +406,8 @@ def check_claim(ledger: Ledger, c: Claim, aggregates_ok: bool = False) -> list[t
         problems.append(("invented_number", f"The sentence does not state the cell's value {cell:g}."))
 
     said = [m for m in MEANINGS if m.pattern.search(c.text)]
+    if {m.name for m in said} == {"pot odds", "chance to win"} and price_against_equity(c.text, row, key):
+        said = []  # the price of a call set against equity: checked above, more exactly than by column
     fits = frozenset.intersection(*(m.columns for m in said)) if said else sources
     if not sources <= fits or (said and not sources):  # a bare count can't carry any of these meanings
         names = " and ".join(f"'{m.name}'" for m in said)
@@ -399,7 +443,8 @@ _MOVE_WORDS = {
     "call": re.compile(r"\bcall(?:s|ed|ing)?\b", re.I),
     "raise": re.compile(r"\b(?:rais(?:e|es|ed|ing)|bet(?:s|ting)?|shov(?:e|es|ed|ing)|all[- ]in|jam(?:s|med|ming)?)\b", re.I),
 }
-_OPPONENT_CALLS = re.compile(r"\b(?:if|when|once) [\w' ]{0,30}?calls?\b|\b(?:is|are|get|gets|if|when) called\b", re.I)
+_OPPONENT_CALLS = re.compile(r"\b(?:if|when|once) [\w' ]{0,30}?calls?\b|\b(?:is|are|get|gets|if|when) called\b"
+                             r"|\bcalling range\b|\b(?:range|hands) that calls?\b", re.I)
 
 
 def streets_named(text: str) -> set[str]:
@@ -412,8 +457,12 @@ def streets_named(text: str) -> set[str]:
     return fits
 
 
+_ALL_IN_RULE = re.compile(r"\ball[- ]in (?:is recommended )?only (?:if|when)[^.;)]*|\bno (?:more|further) betting\b", re.I)
+
+
 def moves_named(text: str) -> set[str]:
     """The player's moves the sentence talks about, leaving out 'compared with folding' and 'if they call'."""
+    text = _ALL_IN_RULE.sub(" ", text)  # the rule quoted as background says nothing about which move this is
     text = _OPPONENT_CALLS.sub(" ", _VERSUS_FOLDING.sub(" ", text))
     return {move for move, pattern in _MOVE_WORDS.items() if pattern.search(text)}
 

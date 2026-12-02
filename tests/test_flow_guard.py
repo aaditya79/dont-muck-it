@@ -544,3 +544,76 @@ def test_a_fold_is_not_explained_by_what_folding_gains():
     from coach import template_claims
     assert [c.column for c in template_claims(s)] == ["equity_pct", "pot_odds_pct"]
     assert "need" in template_claims(s)[0].text and "compared with folding" not in template_claims(s)[0].text
+
+
+def _facing_a_bet():
+    s = river_spot(("3d", "5h"), {"AA": 1.0}, to_call=3000)
+    ledger = Ledger(s.con)
+    ledger.run("SELECT * FROM actions ORDER BY rank")
+    ledger.run("SELECT * FROM spot")
+    return s, ledger, ledger.queries[1].rows[0], ledger.queries[0].rows
+
+
+def _reasons(s, ledger, text, value, column, table="spot", row="q2.r1"):
+    claim = Claim(text=text, value=value, table=table, column=column, row_id=row)
+    return [p.reason for p in check_advice(s, ledger, s.best["move"], s.best["raise_to_bb"], [claim]).problems]
+
+
+def test_the_price_of_a_call_may_be_said_as_the_equity_it_needs():
+    """Sentences the live coach wrote on Dec 2 and the guard wrongly blocked: the price, said as needed equity."""
+    s, ledger, here, _ = _facing_a_bet()
+    price = here["pot_odds_pct"]
+    for text in (f"The pot odds require {price:g}% equity to call.", f"A call needs {price:g}% equity to break even.",
+                 f"The equity needed to break even is {price:g}%.", f"The equity needed to call is {price:g}%.",
+                 f"The pot odds require you to have at least {price:g}% equity to call.",
+                 f"Your pot odds require {price:g}% equity to call.", f"The price is {price:g}%.",
+                 f"You need {price:g}% to call."):
+        assert _reasons(s, ledger, text, price, "pot_odds_pct") == [], text
+        assert _reasons(s, ledger, text, here["equity_pct"], "equity_pct") != [], text  # never the actual equity cell
+
+
+def test_equity_set_against_the_price_may_cite_either_cell():
+    s, ledger, here, _ = _facing_a_bet()
+    equity, price = here["equity_pct"], here["pot_odds_pct"]
+    assert equity != price
+    for text in (f"You win {equity:g}% of the time but need {price:g}% to call.",
+                 f"You win {equity:g}% of the time against this opponent but need {price:g}% pot odds to call.",
+                 f"Your equity is {equity:g}%, below the {price:g}% the pot odds require."):
+        assert _reasons(s, ledger, text, equity, "equity_pct") == [], text
+        assert _reasons(s, ledger, text, price, "pot_odds_pct") == [], text
+    # the two numbers the wrong way round, or the actual equity passed off as the price, stay blocked
+    swapped = f"You win {price:g}% of the time but need {equity:g}% to call."
+    assert _reasons(s, ledger, swapped, equity, "equity_pct") == ["wrong_column"]
+    assert _reasons(s, ledger, f"Your equity is {price:g}% at these pot odds.", price, "pot_odds_pct") == ["wrong_column"]
+    assert _reasons(s, ledger, f"You win {price:g}% of the time.", price, "pot_odds_pct") == ["wrong_column"]
+    assert _reasons(s, ledger, f"You win {equity:g}% of the time.", equity, "equity_pct") == []
+
+
+def test_if_they_call_still_needs_equity_when_called():
+    """The first live failure: "If they call, your equity is 57.3%" citing spot.equity_pct."""
+    s, ledger, here, moves = _facing_a_bet()
+    equity = here["equity_pct"]
+    for text in (f"If they call, your equity is {equity:g}%.", f"When called, you win {equity:g}% of the time.",
+                 f"If they call, you win {equity:g}% of the time, more than the {here['pot_odds_pct']:g}% you need to call."):
+        assert "wrong_column" in _reasons(s, ledger, text, equity, "equity_pct"), text
+    row = next(i for i, r in enumerate(moves, 1) if r["equity_when_called"] is not None and r["move"] != "fold")
+    called = moves[row - 1]["equity_when_called"]
+    assert _reasons(s, ledger, f"If they call, you win {called:g}% of the time.", called, "equity_when_called", "actions", f"q1.r{row}") == []
+    # "the calling range" is about the opponents, not the player's own call
+    assert _reasons(s, ledger, f"The equity against the calling range is {called:g}%.", called, "equity_when_called", "actions", f"q1.r{row}") == []
+
+
+def test_rule_constants_can_be_mentioned_and_cited():
+    """The live coach copied "(all in only if it wins by 3 BB or more)" into claims, and the 3 was
+    blocked as an invented number. Rule constants are rows of `rules`; with their unit they are known numbers."""
+    s, ledger, here, moves = _facing_a_bet()
+    ledger.run("SELECT * FROM rules")
+    best = next((i, r) for i, r in enumerate(moves, 1) if r["move"] != "fold")
+    gain = best[1]["ev_bb"]
+    said = f"This move has an expected value of {gain:g} BB against these bots, assuming no more betting (all in only if it wins by 3 BB or more)."
+    assert _reasons(s, ledger, said, gain, "ev_bb", "actions", f"q1.r{best[0]}") == []
+    assert _reasons(s, ledger, said.replace("3 BB", "5 BB"), gain, "ev_bb", "actions", f"q1.r{best[0]}") == ["invented_number"]
+    assert _reasons(s, ledger, said.replace("3 BB", "3 times"), gain, "ev_bb", "actions", f"q1.r{best[0]}") == ["invented_number"]
+    assert _reasons(s, ledger, "All in is recommended only when it leads by 3 BB or more.", 3.0, "value", "rules", "q3.r1") == []
+    assert _reasons(s, ledger, "All in is recommended only when it leads by 10 BB or more.", 10.0, "value", "rules", "q3.r1") == ["invented_number"]
+    assert {r["name"]: r["value"] for r in ledger.queries[2].rows} == {"all_in_margin": 3.0, "tie": 0.1}

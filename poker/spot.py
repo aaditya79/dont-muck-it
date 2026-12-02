@@ -45,8 +45,19 @@ _EVAL = Evaluator()
 _CARD = {c: Card.new(c) for c in DECK}
 Hand = tuple[str, str]
 
+# The fixed numbers behind "best move", as rows the coach can read and cite (the `rules` table).
+RULES = [
+    ("all_in_margin", ALL_IN_MARGIN_BB, "BB", "All in is recommended only when its ev_bb leads the best other move by this much."),
+    ("tie", TIE_BB, "BB", "Moves within this much of the recommended move's ev_bb count as just as good."),
+]
+
 # Table name -> (columns, what it holds). Used to create the tables and to describe them to the coach.
 TABLES = {
+    "rules": (
+        "name TEXT, value DOUBLE, unit TEXT, meaning TEXT",
+        "The fixed numbers the solver uses, the same in every spot. A sentence may mention one of them "
+        "with its unit (\"3 BB\") without citing it; to make a claim about a rule itself, cite rules.value.",
+    ),
     "spot": (
         "hand INT, street TEXT, board TEXT, hero_cards TEXT, hero_class TEXT, position TEXT, "
         "pot_bb DOUBLE, to_call_bb DOUBLE, pot_odds_pct DOUBLE, stack_bb DOUBLE, opponents INT, "
@@ -488,6 +499,7 @@ def new_database() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     for name, (columns, _) in TABLES.items():
         con.execute(f"CREATE TABLE {name} ({columns})")
+    con.executemany("INSERT INTO rules VALUES (?, ?, ?, ?)", RULES)
     con.execute("SET enable_external_access = false")
     con.execute("SET lock_configuration = true")
     return con
