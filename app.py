@@ -40,7 +40,7 @@ import scout
 import storage
 import tracing
 from poker import bots, spot
-from poker.engine import HUMAN, Table
+from poker.engine import BOT_NAMES, HUMAN, Table
 
 ROOT = Path(__file__).parent
 COACH_WAIT_SECONDS = 90
@@ -347,7 +347,7 @@ def index():
 
 @app.get("/api/styles")
 def styles():
-    return [{"key": s.key, "label": s.label, "blurb": s.blurb} for s in bots.STYLES.values()]
+    return [{"key": s.key, "label": s.label, "blurb": s.blurb, "name": BOT_NAMES[s.key]} for s in bots.STYLES.values()]
 
 
 @app.post("/api/table")
