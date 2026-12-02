@@ -294,12 +294,37 @@ class Unfinished(Exception):
     """A run that didn't reach the end must not be summarized as if it had."""
 
 
+MANUAL = "set manually after the run (runner predates status marking)"
+
+
 def finish(folder: Path, wall_seconds: dict) -> None:
     """Mark the run complete. Only a complete run can be summarized."""
     meta = json.loads((folder / "meta.json").read_text())
-    meta.update(status="complete", ended=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                wall_seconds=wall_seconds)
+    meta.update(status="complete", completion="runner", wall_seconds=wall_seconds,
+                ended=datetime.now(timezone.utc).isoformat(timespec="seconds"))
     (folder / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+
+
+def finish_by_hand(folder: Path) -> dict:
+    """For a run made before the runner marked its own runs: mark it complete, with the evidence.
+
+    Refuses unless every arm's file holds every record. The end time is when the last record
+    file was written.
+    """
+    meta = json.loads((folder / "meta.json").read_text())
+    if meta.get("status"):
+        raise Unfinished(f"{folder.name} already has status {meta['status']!r}; it is not marked by hand.")
+    files = {arm: folder / f"{arm}.jsonl" for arm in meta["arms"]}
+    counts = {arm: len(f.read_text().splitlines()) if f.exists() else 0 for arm, f in files.items()}
+    expected = meta["spots"] * meta["repeats"]
+    if any(n != expected for n in counts.values()):
+        raise Unfinished(f"{folder.name}: records per arm are {counts}, not {expected} each.")
+    last = datetime.fromtimestamp(max(f.stat().st_mtime for f in files.values()), timezone.utc).isoformat(timespec="seconds")
+    meta.update(status="complete", completion=MANUAL, ended=last,
+                completion_evidence={"last_record_written": last, "records_per_arm": counts,
+                                     "records_expected_per_arm": expected})
+    (folder / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+    return meta
 
 
 def summarize_run(folder: Path) -> list[dict]:
@@ -321,6 +346,8 @@ def summarize_run(folder: Path) -> list[dict]:
 def report(stamp: dict, args: dict, summaries: list[dict]) -> str:
     lines = [f"# Eval run {stamp['run_id']}", "",
              f"- When: {stamp['timestamp']} to {stamp['ended']} (UTC), complete",
+             f"- Completion: {stamp.get('completion', 'runner')}"
+             + (f". Evidence: {json.dumps(stamp['completion_evidence'])}" if stamp.get("completion_evidence") else ""),
              f"- Code: commit {stamp['git_commit']}" + (" with uncommitted changes" if stamp["git_dirty"] else ""),
              f"- Spots: {args['spots']} of the {args['set']} set, {args['repeats']} run(s) each, {args['parallel']} at a time, arms one after another",
              f"- Langfuse session: {args['langfuse_session'] or 'not traced'}",
@@ -342,8 +369,13 @@ def main() -> None:
     ap.add_argument("--set", choices=("gold", "close"), default="gold",
                     help="close: 10 spots under 1 BB apart, full arm only (pass rate and latency, no right or wrong)")
     ap.add_argument("--trace", action="store_true", help="send traces to Langfuse (needs the keys)")
+    ap.add_argument("--mark-complete", metavar="RUN_ID",
+                    help="for a run from before the runner marked its runs: check its records, mark it, write its report")
     ap.add_argument("--report", metavar="RUN_ID", help="rewrite the summary and report of a finished run; no model calls")
     args = ap.parse_args()
+    if args.mark_complete:
+        print(json.dumps(finish_by_hand(RESULTS / args.mark_complete)["completion_evidence"], indent=1))
+        args.report = args.mark_complete
     if args.report:
         print(json.dumps(summarize_run(RESULTS / args.report), indent=1))
         return

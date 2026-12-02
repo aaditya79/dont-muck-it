@@ -219,6 +219,7 @@ def test_only_a_complete_run_gets_a_report(tmp_path):
     run.finish(folder, {"alone": 1.2})
     done = json.loads((folder / "meta.json").read_text())
     assert done["status"] == "complete" and done["ended"] >= done["timestamp"]
+    assert done["completion"] == "runner" and "- Completion: runner" in run.report(done, done, [])
     (summary,) = run.summarize_run(folder)
     assert summary["runs"] == 1 and summary["wall_seconds"] == 1.2
     assert f"to {done['ended']} (UTC), complete" in (folder / "report.md").read_text()
@@ -226,3 +227,27 @@ def test_only_a_complete_run_gets_a_report(tmp_path):
     (folder / "alone.jsonl").write_text("")               # records missing: still no report
     with pytest.raises(run.Unfinished, match="0 records"):
         run.summarize_run(folder)
+
+
+def test_an_older_run_can_be_marked_by_hand_with_its_evidence(tmp_path):
+    folder, stamp = run.new_run(tmp_path)
+    saved = run.RESULTS / "20261202-013618-7ac07e0" / "alone.jsonl"
+    record = json.dumps({**json.loads(saved.read_text().splitlines()[0]), **stamp})
+    meta = {**stamp, "set": "gold", "spots": 1, "repeats": 2, "arms": ["alone"], "model": "m", "parallel": 3,
+            "langfuse_session": None}                      # no status: written by the old runner
+    (folder / "meta.json").write_text(json.dumps(meta))
+    (folder / "alone.jsonl").write_text(record + "\n")
+    with pytest.raises(run.Unfinished, match="not 2 each"):  # one record short: not marked
+        run.finish_by_hand(folder)
+    assert "status" not in json.loads((folder / "meta.json").read_text())
+
+    (folder / "alone.jsonl").write_text(record + "\n" + record + "\n")
+    done = run.finish_by_hand(folder)
+    assert done["status"] == "complete" and done["completion"] == run.MANUAL
+    assert done["completion_evidence"] == {"last_record_written": done["ended"], "records_per_arm": {"alone": 2},
+                                           "records_expected_per_arm": 2}
+    run.summarize_run(folder)
+    text = (folder / "report.md").read_text()
+    assert "- Completion: set manually after the run (runner predates status marking). Evidence:" in text
+    with pytest.raises(run.Unfinished, match="already has status"):
+        run.finish_by_hand(folder)
