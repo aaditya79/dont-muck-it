@@ -73,18 +73,29 @@ def test_the_hint_starts_as_soon_as_it_is_our_turn(client, slow_coach):
     assert client.get(f"/api/table/{sid}/coach/hint").json() == hint and len(slow_coach) == 1
 
 
-def test_moving_before_the_hint_arrives_cancels_it(client, slow_coach):
+def test_a_hint_that_arrives_after_the_move_is_kept_with_that_move(client, slow_coach):
     sid, data = sit_down(client, "hint")
+    assert data["n"] == 0 and data["coach_pending"] == ["hint"]
     wait_for(lambda: slow_coach and slow_coach[-1]["state"] == "running")
-    first = slow_coach[-1]
+    first = slow_coach[0]
     after = client.post(f"/api/table/{sid}/act", json={"action": "call"}).json()  # doesn't wait for the coach
-    wait_for(lambda: first["state"] == "cancelled")
-    assert after["graded"]["hero_move"] in ("call", "check")
-    if after["view"]["legal"]:  # still our turn later in the hand: a new hint is already running
-        wait_for(lambda: slow_coach[-1] is not first and slow_coach[-1]["state"] == "running")
-        assert after["coach_pending"] == ["hint"]
-    else:
-        assert client.get(f"/api/table/{sid}/coach/hint").status_code == 404
+    assert after["graded"]["hero_move"] in ("call", "check") and after["n"] == 1
+    assert first["state"] == "running"                       # not cancelled: it belongs to move 0
+    assert after["coach_pending"] == (["hint"] if after["view"]["legal"] else [])  # only a hint for the new spot
+    first["release"] = True
+    hint = client.get(f"/api/table/{sid}/coach/hint", params={"n": 0}).json()
+    assert hint["kind"] == "hint" and hint["hand"] == 1 and first["state"] == "done"
+    assert client.get(f"/api/table/{sid}/coach/hint", params={"n": 0}).json() == hint   # kept
+    assert client.get(f"/api/table/{sid}/coach/hint", params={"n": 7}).status_code == 404
+
+    # The hand log has the move, numbered, so the page can put the explanation under it.
+    for run in slow_coach:
+        run["release"] = True
+    state = client.get(f"/api/table/{sid}").json()
+    mine = [st for st in state["log"][0]["steps"] if st["event"]["seat"] == 0]
+    assert mine[0]["n"] == 0 and mine[0]["graded"] == after["graded"]
+    assert state["log"][0]["hand"] == 1 and len(state["log"][0]["cards"]) == 2
+    assert state["explained"]["hint:0"] == hint
 
 
 def test_review_mode_grades_in_code_and_reviews_in_the_background(client, slow_coach):
@@ -102,7 +113,7 @@ def test_review_mode_grades_in_code_and_reviews_in_the_background(client, slow_c
     assert review["kind"] == "review" and review["hand"] == graded["hand"]
     if graded["bb_lost"] > 0.1:
         assert review["headline"].startswith(f"You chose {graded['hero_move']}.")
-        assert f"Your move lost {graded['bb_lost']:g} BB." in review["headline"]
+        assert f"Your move was {graded['bb_lost']:g} BB worse on average." in review["headline"]
     else:
         assert review["headline"].startswith("Good move")
     turns = client.get(f"/api/table/{sid}/turns").json()

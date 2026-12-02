@@ -33,6 +33,11 @@ from poker.strength import DECK, hand_class, strength
 
 SAMPLES = 4000
 TIE_BB = 0.1          # moves within this many big blinds of the top count as best
+# The numbers assume no more betting after this move. That is exact for an all in and too low for
+# every move that keeps the hand going: over 12,600 simulated decisions a normal raise went on to
+# make about 3 BB more than its number, and an all in about 2 BB less. So all in is ranked first
+# only when it leads the best other move by this much. Measured in docs/all_in_margin.md.
+ALL_IN_MARGIN_BB = 3.0
 WEIGHT_FLOOR = 0.02   # no hand is ever ruled out completely by one surprising move
 MYSTERY_STYLE = "balanced"  # assumed for bots whose style is hidden
 
@@ -59,11 +64,14 @@ TABLES = {
     ),
     "actions": (
         "id INT, move TEXT, size TEXT, raise_to_bb DOUBLE, cost_bb DOUBLE, ev_bb DOUBLE, "
-        "equity_when_called DOUBLE, rank INT, is_best BOOLEAN, hero_chose BOOLEAN, bb_lost DOUBLE",
+        "equity_when_called DOUBLE, rank INT, recommended BOOLEAN, hero_chose BOOLEAN, bb_lost DOUBLE",
         "One row per legal move. ev_bb is the expected gain in BB compared with folding, against "
         "these opponents, assuming no more betting after they respond. equity_when_called is the "
         "chance to win (in percent) in the cases where at least one opponent stays in after this "
-        "move; it is lower than spot.equity_pct when weak hands fold. rank 1 is the best move. "
+        "move; it is lower than spot.equity_pct when weak hands fold. recommended marks the best move, "
+        "and it is also rank 1. rank follows ev_bb with one exception: ev_bb is too low for moves that "
+        "keep the hand going, so all in is put first only when its ev_bb leads by 3 BB or more. "
+        "bb_lost is how much worse on average the player's move was than the recommended one. "
         "hero_chose and bb_lost are filled once the player has moved.",
     ),
     "fold_chance": (
@@ -296,12 +304,16 @@ def candidate_moves(info: SpotInfo) -> list[dict]:
                 to = max(info.min_raise_to, min(info.max_raise_to, int(round(to / 50) * 50)))
             if to not in seen:
                 seen.add(to)
-                moves.append({"move": "raise", "size": size, "raise_to": to})
+                # a half-pot or pot raise that takes the whole stack is an all in, and is called one
+                moves.append({"move": "raise", "size": "all in" if to == info.max_raise_to else size, "raise_to": to})
     return moves
 
 
 def describe(row: dict) -> str:
-    return f"raise to {row['raise_to_bb']:g} BB" if row["move"] == "raise" else row["move"]
+    """The move in words. Putting chips in when nobody has bet on this street is a bet, not a raise."""
+    if row["move"] != "raise":
+        return row["move"]
+    return f"bet {row['raise_to_bb']:g} BB" if row.get("_opening") else f"raise to {row['raise_to_bb']:g} BB"
 
 
 # ---- the spot ----------------------------------------------------------------------
@@ -324,13 +336,18 @@ class Spot:
 
     @property
     def best(self) -> dict:
-        return min(self.actions, key=lambda a: a["rank"])
+        """The recommended move. Everything that needs "the best move" reads this."""
+        return next(a for a in self.actions if a["recommended"])
 
     @property
     def gap_bb(self) -> float | None:
-        """How far the best move is ahead of the next one. None when there is only one move."""
-        evs = sorted((a["ev_bb"] for a in self.actions), reverse=True)
-        return round(evs[0] - evs[1], 2) if len(evs) > 1 else None
+        """How far the best move is ahead of the next one. None when there is only one move.
+
+        An all in that was ranked below the best move by the margin rule is left out.
+        """
+        best = self.best
+        others = [a["ev_bb"] for a in self.actions if a is not best and not a.get("_held_back")]
+        return round(best["ev_bb"] - max(others), 2) if others else None
 
     def choose(self, action: str, amount: int | None = None) -> dict:
         """Mark the move the player made (scoring it first if it's a new raise size)."""
@@ -347,7 +364,8 @@ class Spot:
             row = next(a for a in self.actions if a["move"] == move)
         for a in self.actions:
             a["hero_chose"] = a is row
-            a["bb_lost"] = round(self.best["ev_bb"] - a["ev_bb"], 2) if a is row else None
+            # never negative: an all in ranked below the best move by the margin rule is not a mistake
+            a["bb_lost"] = max(0.0, round(self.best["ev_bb"] - a["ev_bb"], 2)) if a is row else None
         self._write("actions", self.actions)
         return row
 
@@ -367,7 +385,7 @@ class Spot:
                 continue
             if move == "raise" and (raise_to_bb is None or abs(a["raise_to_bb"] - raise_to_bb) >= 0.01):
                 continue
-            return a["ev_bb"] >= self.best["ev_bb"] - TIE_BB - 1e-9
+            return a is self.best or (a["ev_bb"] >= self.best["ev_bb"] - TIE_BB - 1e-9 and not a.get("_held_back"))
         return False
 
     # ---- rows ----
@@ -385,15 +403,27 @@ class Spot:
             "raise_to_bb": bb(move["raise_to"]) if move["raise_to"] else None,
             "cost_bb": bb(add), "ev_bb": bb(ev),
             "equity_when_called": None if called is None else round(100 * called, 1),
-            "rank": 0, "is_best": False,
+            "rank": 0, "recommended": False,
             "hero_chose": None, "bb_lost": None, "_add": add, "_level": level,
+            "_opening": move["move"] == "raise" and info.max_bet == 0,
         }
 
     def _rank_actions(self) -> None:
         for i, a in enumerate(self.actions, start=1):
             a["id"] = i
-        for rank, a in enumerate(sorted(self.actions, key=lambda a: (-a["ev_bb"], a["id"])), start=1):
-            a["rank"], a["is_best"] = rank, rank == 1
+        order = sorted(self.actions, key=lambda a: (-a["ev_bb"], a["id"]))
+        for a in order:
+            a["_held_back"] = False
+        top = order[0]
+        if len(order) > 1 and top["move"] == "raise" and top["_level"] == self.info.max_raise_to:
+            # All in has the top number. Unless it leads by ALL_IN_MARGIN_BB, the best move that keeps
+            # the hand going goes first. Folding ends the hand, so it never takes the top spot this way.
+            other = order[1]
+            if other["move"] != "fold" and top["ev_bb"] - other["ev_bb"] < ALL_IN_MARGIN_BB:
+                top["_held_back"] = True
+                order[0], order[1] = other, top
+        for rank, a in enumerate(order, start=1):
+            a["rank"], a["recommended"] = rank, rank == 1
 
     def _spot_row(self) -> dict:
         info, n = self.info, len(self.scenarios)

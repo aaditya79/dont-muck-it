@@ -60,7 +60,7 @@ CLOSE_EFFORT = "medium"        # reasoning effort for close spots (live: high to
 MAX_TURNS = flow_guard.MAX_QUERIES + 4  # room for every allowed query, the limit notice, and the answer
 BACKOFF_SECONDS = (1, 4)       # waits before retrying the first model, then the other model gets one try
 _slots = asyncio.Semaphore(3)  # Vertex returns 429 under parallel load
-ASSUMPTION = "against these bots, assuming no more betting"  # what "best move" means here
+ASSUMPTION = "against these bots, assuming no more betting (all in only if it wins by 3 BB or more)"  # what "best move" means here
 HIDDEN_CARDS = ("I can't see the bots' hidden cards. They are a blocked source, "
                 "so the flow guard refuses any query that tries to read them.")
 log = logging.getLogger("coach")
@@ -203,6 +203,12 @@ def instructions(ctx: RunContextWrapper[CoachContext], agent: Agent) -> str:
         notes.append("Opponent styles are unknown at this table, so don't describe how they play.")
     if info.street == 0:
         notes.append("It is preflop: there is no board yet.")
+    if info.min_raise_to is not None and info.max_bet == 0:
+        notes.append("Nobody has bet on this street, so putting chips in is a bet, not a raise: write "
+                     "'bet 6 BB', never 'raise to 6 BB'. (`move` in your answer is still \"raise\".)")
+    if any(a.get("_held_back") for a in spot.actions):
+        notes.append(f"All in has the highest ev_bb here, but by less than 3 BB, so the recommended move is "
+                     f"{describe(spot.best)}. You may say so in these words; don't present all in as the better move.")
     leak = remembered(spot, mode)
     if leak:
         notes.append(f"Memory, found by code from earlier sessions: this player has {leak['leak']} "
@@ -224,7 +230,9 @@ How to answer:
   stops answering. Don't repeat a query: answer as soon as you have the rows.
 - Read only actions, spot, equity, fold_chance and ranges. Leave history, showdowns, leaks and scouting
   alone unless a note at the end of these instructions tells you to use one of them.
-- The best move is the row of actions with rank 1. Never recommend a different move.
+- The best move is the row of actions with recommended = true (it is also rank 1). Never recommend a
+  different move, even when all in has a higher ev_bb: ev_bb assumes no more betting, which undervalues
+  moves that keep the hand going, so all in is recommended only when it leads by 3 BB or more.
 - Give 2 to 4 claims. A claim is one short sentence that states exactly one cell, plus where the cell is:
   value (the number, copied exactly), table, column, and row_id (like "q2.r1").
   Other numbers from the same row may appear only to say which row it is ("raising to 3 BB gains ...").
@@ -350,7 +358,7 @@ def headline(spot: Spot, mode: str) -> str:
         if spot.is_best(chosen["move"], chosen["raise_to_bb"]):
             return f"Good move: {describe(chosen)} is the best play {ASSUMPTION}."
         return (f"You chose {describe(chosen)}. The best move {ASSUMPTION}, was {describe(best)}. "
-                f"Your move lost {chosen['bb_lost']:g} BB.")
+                f"Your move was {chosen['bb_lost']:g} BB worse on average.")
     return f"Best move {ASSUMPTION}: {describe(best)}."
 
 

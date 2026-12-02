@@ -48,9 +48,10 @@ from poker.engine import Table  # noqa: E402
 ARMS = ("alone", "text2sql", "full")
 RESULTS = Path(__file__).parent / "results"
 PARALLEL = 3  # runs at a time: the same cap the coach uses, so no run sits waiting inside its timer
-# How often each kind of move was best in 385 spots from random play (PLAN.md, Dec 1). The gold set
-# has more all-ins than this, so the overall wrong-move rate is also given reweighted to this mix.
-NATURAL_MIX = {"all in": 56, "raise": 124, "call": 56, "fold": 87, "check": 62}
+# How often each kind of move was recommended over 13,685 decisions of a player following the solver
+# (docs/all_in_margin.md, the 3 BB margin run). The gold set has more all-ins than this, so the
+# overall wrong-move rate is also given reweighted to this mix. Runs from before Dec 2 used an older mix.
+NATURAL_MIX = {"all in": 820, "raise": 7630, "call": 1581, "fold": 1692, "check": 1962}
 
 
 class Pick(BaseModel):

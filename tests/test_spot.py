@@ -90,8 +90,11 @@ def test_bluff_works_when_the_bot_folds():
     assert action(s, "raise", "half pot")["ev_bb"] == pytest.approx(9.78, abs=0.1)
     assert action(s, "raise", "pot")["ev_bb"] == pytest.approx(9.70, abs=0.15)
     assert action(s, "raise", "all in")["ev_bb"] == 10.0
-    assert s.best["move"] == "raise" and not s.is_best("check")
-    assert s.grade("check").bb_lost == 10.0
+    # All in has the top number, but only by 0.22 BB, so the margin rule recommends the 5 BB bet.
+    assert spot.describe(s.best) == "bet 5 BB" and action(s, "raise", "all in")["rank"] == 2
+    assert not s.is_best("check") and not s.is_best("raise", 95.0) and s.is_best("raise", 5.0)
+    assert s.grade("check").bb_lost == pytest.approx(9.78, abs=0.1)
+    assert s.grade("raise", 9500).bb_lost == 0.0  # the all in is not the recommendation, and not a mistake
 
 
 def test_equity_when_called_is_not_equity_against_the_whole_range():
@@ -124,7 +127,7 @@ def test_bluff_fails_against_a_hand_that_calls():
 def test_a_new_raise_size_gets_scored():
     s = river_spot(("3d", "5h"), {"AA": 1.0}, to_call=0, can_raise=True)
     graded = s.grade("raise", 700)  # not one of the listed sizes: 7 BB lost for sure
-    assert graded.hero_move == "raise to 7 BB" and graded.bb_lost == 7.0
+    assert graded.hero_move == "bet 7 BB" and graded.bb_lost == 7.0  # nobody had bet: a bet, not a raise
     row = s.con.execute("SELECT size, ev_bb, bb_lost FROM actions WHERE hero_chose").fetchone()
     assert row == ("yours", -7.0, 7.0)
 
@@ -195,7 +198,12 @@ def test_live_tables_always_have_a_legal_best_move(n_bots):
             s = spot.build(table, decisions, samples=500)
             ranked = sorted(s.actions, key=lambda a: a["rank"])
             assert [a["rank"] for a in ranked] == list(range(1, len(ranked) + 1))
-            assert all(a["ev_bb"] <= s.best["ev_bb"] for a in ranked)
+            # The recommended move has the top number, unless an all in was held back by the margin rule.
+            held = [a for a in ranked if a["_held_back"]]
+            assert [a["recommended"] for a in ranked] == [True] + [False] * (len(ranked) - 1) and s.best is ranked[0]
+            assert all(a["ev_bb"] <= s.best["ev_bb"] for a in ranked if a not in held)
+            assert all(a["size"] == "all in" and 0 <= a["ev_bb"] - s.best["ev_bb"] < spot.ALL_IN_MARGIN_BB
+                       and a["rank"] == 2 and s.best["move"] != "fold" for a in held) and len(held) <= 1
             # Showdowns come only from hands that are over.
             hands = [r[0] for r in s.con.execute("SELECT hand FROM showdowns").fetchall()]
             assert all(h < table.hand.number for h in hands)
@@ -212,3 +220,30 @@ def test_live_tables_always_have_a_legal_best_move(n_bots):
     if table.actor == HUMAN:
         s = spot.build(table, decisions, samples=200)
         assert s.con.execute("SELECT count(*), count(hand_result_bb) FROM history").fetchone() == (s_count, s_count)
+
+
+def all_in_raise_spot(shares: dict[str, float]) -> Spot:
+    """River. We bet 12 BB, the Calling Station raised all in to 13 BB, and it is 1 BB to call.
+    The pot is 12 + 13 = 25 BB, so a call needs 1 / 26 = 3.8% equity (the "4%" on screen)."""
+    hero = ("Ah", "3d")  # ace high: no pair on the K-8-4-2-7 board
+    dead = set(hero) | set(BOARD)
+    rng = {h: share / len(combos(cls, dead)) for cls, share in shares.items() for h in combos(cls, dead)}
+    bot = Opponent(seat=1, name="Bot", style="station", label="station", position="BB",
+                   stack=0, bet=1300, paid=1300, range=rng)
+    return Spot(SpotInfo(hand=1, street=3, board=BOARD, hero=hero, position="BTN", stack=8800, bet=1200, paid=1200,
+                         to_call=100, min_raise_to=None, max_raise_to=None, raises_this_street=2, opponents=[bot]))
+
+
+def test_ace_high_folds_to_a_station_all_in_even_at_a_tiny_price():
+    # A Calling Station that raises all in on the river almost always has a strong hand.
+    # Give it KK (beats us) 98% of the time and QJ (queen high, we win) 2% of the time.
+    #   call = 2% x 26 - 1 = -0.48 BB.  fold = 0.  We need 3.8% and have 2%, so fold is right.
+    s = all_in_raise_spot({"KK": 0.98, "QJo": 0.02})
+    assert s.con.execute("SELECT pot_bb, to_call_bb, pot_odds_pct FROM spot").fetchone() == (25.0, 1.0, 3.8)
+    assert s.con.execute("SELECT equity_pct FROM spot").fetchone()[0] == pytest.approx(2.0, abs=0.7)
+    assert action(s, "call")["ev_bb"] == pytest.approx(-0.48, abs=0.2)
+    assert s.best["move"] == "fold" and s.grade("call").bb_lost == pytest.approx(0.48, abs=0.2)
+
+    # The price is the whole story: with 10% bluffs the same call makes 10% x 26 - 1 = +1.6 BB.
+    s = all_in_raise_spot({"KK": 0.90, "QJo": 0.10})
+    assert action(s, "call")["ev_bb"] == pytest.approx(1.6, abs=0.4) and s.best["move"] == "call"

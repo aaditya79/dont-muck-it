@@ -25,7 +25,8 @@ _SHOWS_UP_WHEN_BEST_IS = {
 
 
 def _kind(move: str) -> str:
-    return move.split()[0]  # "raise to 3 BB" -> "raise"
+    kind = move.split()[0]  # "raise to 3 BB" -> "raise"
+    return "raise" if kind == "bet" else kind  # "bet 3 BB" is the same move when nobody has bet yet
 
 
 def habit(hero_move: str, best_move: str) -> str | None:

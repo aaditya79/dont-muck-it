@@ -102,34 +102,68 @@
    [
     "raise",
     200
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "raise",
+    200
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
+    "raise",
+    300
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "check",
+    null
    ]
   ],
   "expect": {
-   "hand": 13,
-   "street": "flop",
+   "hand": 16,
+   "street": "river",
    "hero": [
-    "Qc",
-    "3s"
+    "2d",
+    "Kd"
    ],
    "board": [
-    "7c",
-    "Ts",
-    "4d"
+    "6h",
+    "2s",
+    "3s",
+    "Qh",
+    "5s"
    ],
-   "pot_bb": 4.0,
-   "to_call_bb": 0.0,
+   "pot_bb": 9.5,
+   "to_call_bb": 3.5,
    "stacks": [
-    4650,
-    15350
+    4850,
+    15150
    ],
    "shove_hands": [
     2,
     1
    ],
-   "hero_shove_rate": 0.1,
-   "best_move": "raise to 44.5 BB",
-   "best_kind": "all in",
-   "gap_bb": 0.38
+   "hero_shove_rate": 0.087,
+   "best_move": "call",
+   "best_kind": "call",
+   "gap_bb": 0.26
   }
  },
  {
@@ -223,82 +257,30 @@
    [
     "raise",
     300
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "raise",
-    300
-   ],
-   [
-    "raise",
-    200
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "raise",
-    200
-   ],
-   [
-    "fold",
-    null
-   ],
-   [
-    "raise",
-    300
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "check",
-    null
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "raise",
-    300
    ]
   ],
   "expect": {
-   "hand": 18,
+   "hand": 12,
    "street": "preflop",
    "hero": [
-    "Ks",
-    "3c"
+    "8d",
+    "2d"
    ],
    "board": [],
-   "pot_bb": 2.0,
-   "to_call_bb": 0.0,
+   "pot_bb": 4.0,
+   "to_call_bb": 2.0,
    "stacks": [
-    4300,
-    15700
+    4350,
+    15650
    ],
    "shove_hands": [
     2,
     1
    ],
-   "hero_shove_rate": 0.08,
-   "best_move": "raise to 43 BB",
-   "best_kind": "all in",
-   "gap_bb": 0.13
+   "hero_shove_rate": 0.1053,
+   "best_move": "call",
+   "best_kind": "call",
+   "gap_bb": 0.2
   }
  },
  {
@@ -332,15 +314,15 @@
    ],
    [
     "raise",
-    8700
+    300
    ],
    [
-    "fold",
+    "check",
     null
    ],
    [
     "raise",
-    8750
+    8400
    ],
    [
     "call",
@@ -348,33 +330,185 @@
    ],
    [
     "raise",
+    1200
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "raise",
+    4450
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "raise",
+    26700
+   ],
+   [
+    "raise",
+    27300
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "raise",
+    300
+   ],
+   [
+    "check",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "raise",
+    35100
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "raise",
+    45450
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "check",
+    null
+   ],
+   [
+    "check",
+    null
+   ],
+   [
+    "raise",
+    300
+   ],
+   [
+    "raise",
+    250
+   ],
+   [
+    "raise",
+    50200
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "check",
+    null
+   ],
+   [
+    "raise",
+    69700
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "raise",
+    89900
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "raise",
+    99750
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
+    "raise",
+    90050
+   ],
+   [
+    "raise",
     200
+   ],
+   [
+    "raise",
+    86750
+   ],
+   [
+    "fold",
+    null
    ]
   ],
   "expect": {
-   "hand": 7,
+   "hand": 25,
    "street": "preflop",
    "hero": [
-    "6s",
-    "6c"
+    "Tc",
+    "8c"
    ],
    "board": [],
    "pot_bb": 4.5,
    "to_call_bb": 2.5,
    "stacks": [
-    3600,
-    10600,
-    15800
+    93800,
+    26250,
+    9950
    ],
    "shove_hands": [
-    2,
-    0,
-    1
+    12,
+    1,
+    0
    ],
-   "hero_shove_rate": 0.1429,
-   "best_move": "raise to 36 BB",
-   "best_kind": "all in",
-   "gap_bb": 0.65
+   "hero_shove_rate": 0.375,
+   "best_move": "call",
+   "best_kind": "call",
+   "gap_bb": 0.15
   }
  },
  {
@@ -408,149 +542,37 @@
    ],
    [
     "raise",
-    8700
-   ],
-   [
-    "fold",
-    null
-   ],
-   [
-    "raise",
-    8750
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "raise",
-    200
-   ],
-   [
-    "raise",
-    3600
-   ],
-   [
-    "raise",
-    10800
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "check",
-    null
-   ],
-   [
-    "raise",
-    15750
-   ],
-   [
-    "raise",
-    6050
-   ],
-   [
-    "fold",
-    null
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "raise",
-    17850
-   ],
-   [
-    "raise",
-    30550
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "raise",
-    20550
-   ],
-   [
-    "raise",
-    10000
-   ],
-   [
-    "raise",
-    10100
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "check",
-    null
-   ],
-   [
-    "check",
-    null
-   ],
-   [
-    "check",
-    null
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "fold",
-    null
-   ],
-   [
-    "fold",
-    null
-   ],
-   [
-    "call",
-    null
-   ],
-   [
-    "call",
-    null
+    300
    ]
   ],
   "expect": {
-   "hand": 20,
+   "hand": 3,
    "street": "flop",
    "hero": [
-    "Jc",
-    "4h"
+    "6h",
+    "Kd"
    ],
    "board": [
-    "Td",
-    "Qc",
-    "9h"
+    "7h",
+    "Ah",
+    "4c"
    ],
-   "pot_bb": 13.5,
-   "to_call_bb": 6.5,
+   "pot_bb": 6.0,
+   "to_call_bb": 0.0,
    "stacks": [
-    9550,
-    8650,
-    71800
+    8700,
+    11250,
+    10050
    ],
    "shove_hands": [
-    11,
-    2,
-    1
+    0,
+    0,
+    0
    ],
-   "hero_shove_rate": 0.4074,
-   "best_move": "call",
-   "best_kind": "call",
-   "gap_bb": 0.73
+   "hero_shove_rate": 0.0,
+   "best_move": "check",
+   "best_kind": "check",
+   "gap_bb": 0.13
   }
  },
  {
@@ -641,31 +663,23 @@
    ],
    [
     "raise",
-    10000
+    350
    ],
    [
     "raise",
-    10150
+    300
    ],
    [
     "call",
     null
    ],
    [
-    "call",
+    "check",
     null
    ],
    [
     "raise",
-    9950
-   ],
-   [
-    "raise",
-    10600
-   ],
-   [
-    "call",
-    null
+    9850
    ],
    [
     "fold",
@@ -676,8 +690,16 @@
     200
    ],
    [
+    "call",
+    null
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
     "raise",
-    10250
+    9200
    ],
    [
     "call",
@@ -688,11 +710,11 @@
     null
    ],
    [
-    "call",
+    "fold",
     null
    ],
    [
-    "call",
+    "fold",
     null
    ],
    [
@@ -705,39 +727,55 @@
    ],
    [
     "raise",
-    900
+    100
    ],
    [
     "raise",
-    9350
+    9050
+   ],
+   [
+    "raise",
+    200
+   ],
+   [
+    "raise",
+    400
+   ],
+   [
+    "raise",
+    200
+   ],
+   [
+    "raise",
+    10000
+   ],
+   [
+    "raise",
+    200
+   ],
+   [
+    "raise",
+    10400
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "check",
+    null
+   ],
+   [
+    "check",
+    null
    ],
    [
     "raise",
     300
    ],
    [
-    "check",
-    null
-   ],
-   [
-    "check",
-    null
-   ],
-   [
-    "check",
-    null
-   ],
-   [
     "raise",
-    21100
-   ],
-   [
-    "raise",
-    21250
-   ],
-   [
-    "fold",
-    null
+    200
    ],
    [
     "fold",
@@ -745,59 +783,43 @@
    ],
    [
     "raise",
-    350
+    200
    ],
    [
     "call",
     null
    ],
    [
-    "call",
-    null
-   ],
-   [
-    "raise",
-    18650
-   ],
-   [
-    "raise",
-    31300
-   ],
-   [
-    "call",
+    "fold",
     null
    ]
   ],
   "expect": {
    "hand": 27,
-   "street": "flop",
+   "street": "preflop",
    "hero": [
-    "Ts",
-    "Td"
+    "Qh",
+    "6d"
    ],
-   "board": [
-    "3h",
-    "As",
-    "9c"
-   ],
-   "pot_bb": 2.5,
-   "to_call_bb": 0.0,
+   "board": [],
+   "pot_bb": 5.0,
+   "to_call_bb": 2.0,
    "stacks": [
-    31450,
-    33450,
-    9950,
-    35150
+    10250,
+    64350,
+    13700,
+    31700
    ],
    "shove_hands": [
-    14,
+    9,
     0,
     0,
     1
    ],
-   "hero_shove_rate": 0.4118,
-   "best_move": "raise to 313.5 BB",
-   "best_kind": "all in",
-   "gap_bb": 0.48
+   "hero_shove_rate": 0.2647,
+   "best_move": "call",
+   "best_kind": "call",
+   "gap_bb": 0.34
   }
  },
  {
@@ -885,34 +907,82 @@
    [
     "raise",
     10750
+   ],
+   [
+    "raise",
+    350
+   ],
+   [
+    "raise",
+    300
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "check",
+    null
+   ],
+   [
+    "raise",
+    9850
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
+    "raise",
+    200
+   ],
+   [
+    "call",
+    null
+   ],
+   [
+    "fold",
+    null
+   ],
+   [
+    "raise",
+    9200
+   ],
+   [
+    "call",
+    null
    ]
   ],
   "expect": {
-   "hand": 11,
-   "street": "preflop",
+   "hand": 16,
+   "street": "flop",
    "hero": [
-    "As",
-    "8d"
+    "Qd",
+    "8c"
    ],
-   "board": [],
-   "pot_bb": 2.5,
+   "board": [
+    "7c",
+    "3c",
+    "2h"
+   ],
+   "pot_bb": 2.0,
    "to_call_bb": 0.0,
    "stacks": [
-    10000,
-    50150,
-    10000,
-    19850
+    9350,
+    57700,
+    11550,
+    21400
    ],
    "shove_hands": [
-    4,
+    6,
     0,
     0,
     1
    ],
-   "hero_shove_rate": 0.2222,
-   "best_move": "raise to 100 BB",
-   "best_kind": "all in",
-   "gap_bb": 0.14
+   "hero_shove_rate": 0.2609,
+   "best_move": "check",
+   "best_kind": "check",
+   "gap_bb": 0.16
   }
  },
  {

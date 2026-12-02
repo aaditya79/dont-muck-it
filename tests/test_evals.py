@@ -160,11 +160,11 @@ def test_the_wrong_move_rate_is_also_given_for_the_natural_mix():
                  "model_requests": 1, "input_tokens": 0, "output_tokens": 0, "provider_errors": 0, "rate_limited": 0,
                  "request_seconds": 1.0, "queue_seconds": 0, "backoff_seconds": 0,
                  "answers_with_unsourced_numbers": False} for i in range(n)]
-    # All in is wrong every time and is a third of this set, but only 56 of 385 spots in play.
+    # All in is wrong every time and is a third of this set, but only 820 of 13,685 decisions in play.
     records = rows("all in", 4, 4) + rows("raise", 2, 0) + rows("call", 2, 0) + rows("fold", 2, 1) + rows("check", 2, 0)
     summary = run.summarize("alone", records)
     assert summary["wrong_move_rate"] == "5/12 (42%)"
-    assert summary["wrong_move_rate_natural_mix"] == f"{100 * (56 * 1.0 + 87 * 0.5) / 385:.0f}%" == "26%"
+    assert summary["wrong_move_rate_natural_mix"] == f"{100 * (820 * 1.0 + 1692 * 0.5) / 13685:.0f}%" == "12%"
     assert summary["wrong_move_by_best_kind"]["all in"] == "4/4 (100%)"
     assert run.summarize("alone", rows("call", 2, 1))["wrong_move_rate_natural_mix"] is None  # kinds missing
 

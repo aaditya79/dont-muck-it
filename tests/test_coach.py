@@ -59,7 +59,7 @@ def test_a_sourced_answer_passes(table):
     result, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
     assert result.status == "passed" and result.blocked == []
     assert (result.move, result.raise_to_bb) == (s.best["move"], s.best["raise_to_bb"])
-    assert result.headline == f"Best move against these bots, assuming no more betting: {spot.describe(s.best)}."
+    assert result.headline == f"Best move {coach.ASSUMPTION}: {spot.describe(s.best)}."
     assert [c.column for c in result.claims] == ["ev_bb", "equity_pct"]
     assert [q.sql for q in result.queries] == [READ_ACTIONS, READ_SPOT]
     system = model.calls[0]["system"]
@@ -144,8 +144,8 @@ def test_review_mode_grades_the_move(table):
     lost = claim(f"Your move lost {graded.bb_lost} BB.", graded.bb_lost, "actions", "bb_lost", chosen_row)
     result, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer(s, lost, equity_claim(s))], mode="review")
     assert result.status == "passed"
-    assert result.headline == (f"You chose {graded.hero_move}. The best move against these bots, assuming no more "
-                               f"betting, was {graded.best_move}. Your move lost {graded.bb_lost:g} BB.")
+    assert result.headline == (f"You chose {graded.hero_move}. The best move {coach.ASSUMPTION}, "
+                               f"was {graded.best_move}. Your move was {graded.bb_lost:g} BB worse on average.")
     assert "has just moved" in model.calls[0]["system"] and "about to act" not in model.calls[0]["system"]
 
     s.grade(s.best["move"], int(s.best["raise_to_bb"] * 100) if s.best["raise_to_bb"] else None)

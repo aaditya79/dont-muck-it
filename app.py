@@ -68,13 +68,16 @@ class Session:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     solved: spot.Spot | None = None              # the decision in front of the player, solved
     decisions: list[spot.Decision] = field(default_factory=list)  # every move the player made, graded
-    tasks: dict[str, asyncio.Task] = field(default_factory=dict)  # 'hint' and 'review' coach runs
+    tasks: dict[str, asyncio.Task] = field(default_factory=dict)  # coach runs, by 'hint:3' or 'review:3'
+    explained: dict[str, dict] = field(default_factory=dict)      # what each finished run said, same keys
+    log: list[dict] = field(default_factory=list)                 # the hand log: one entry per hand
     turns: list[dict] = field(default_factory=list)               # one record per finished coach run
     asking: bool = False                                          # one question at a time
     sid: str = ""
     player: str = ""                                              # random ID kept by the player's browser
     memory: list[dict] = field(default_factory=list)              # leaks from this player's earlier sessions
     saves: set = field(default_factory=set)                       # saves still being written
+    unsaved: tuple | None = None                                  # the newest save waiting to be written
     reads: dict = field(default_factory=dict)                     # mystery tables: the Scout's read per seat
     scouting: asyncio.Task | None = None                          # a Scout run in progress
     filmed: int = 0                                               # last hand a film study has covered
@@ -116,6 +119,7 @@ def _session(sid: str) -> Session:
                 decisions=[spot.Decision(**d) for d in doc["decisions"]], turns=doc["turns"],
                 memory=_memory(doc["player"], sid),
                 reads={int(seat): r for seat, r in doc.get("reads", {}).items()},
+                log=doc.get("log", []), explained=doc.get("explained", {}),
                 filmed=doc.get("filmed", 0), inbox=len(_inbox(doc["player"])))
     if not s:
         raise HTTPException(404, "No session found with that ID.")
@@ -141,11 +145,12 @@ def _save(s: Session) -> None:
     decisions = [asdict(d) for d in s.decisions]
     session = {"session_id": s.sid, "player": s.player, "saved_at": time.time(), "mode": s.mode,
                "table": s.table.snapshot(), "decisions": decisions, "turns": s.turns,
-               "reads": {str(seat): r for seat, r in s.reads.items()}, "filmed": s.filmed}
+               "reads": {str(seat): r for seat, r in s.reads.items()}, "filmed": s.filmed,
+               "log": [dict(h, steps=list(h["steps"])) for h in s.log], "explained": dict(s.explained)}
     summary = {"session_id": s.sid, "saved_at": session["saved_at"], "hands": len(session["table"]["hands"]),
                "decisions": len(decisions), "leaks": leaks.summarize(decisions)}
 
-    def write() -> None:
+    def write(session: dict, summary: dict) -> None:
         try:
             store = storage.open_store()
             store.put(f"sessions/{s.sid}.json", session)
@@ -153,9 +158,16 @@ def _save(s: Session) -> None:
         except Exception:  # a failed save must never break the game
             log.exception("Could not save session %s", s.sid)
 
-    task = asyncio.create_task(asyncio.to_thread(write))
-    s.saves.add(task)
-    task.add_done_callback(s.saves.discard)
+    async def writer() -> None:  # one writer per session, so two saves never overlap or land out of order
+        while s.unsaved:
+            docs, s.unsaved = s.unsaved, None
+            await asyncio.to_thread(write, *docs)
+
+    s.unsaved = (session, summary)  # only the newest waiting save is worth writing
+    if all(t.done() for t in s.saves):
+        task = asyncio.create_task(writer())
+        s.saves.add(task)
+        task.add_done_callback(s.saves.discard)
 
 
 def _play_bots(table: Table) -> list[dict]:
@@ -169,23 +181,41 @@ def _play_bots(table: Table) -> list[dict]:
 
 # ---- the coach in the background -------------------------------------------------------
 
-def _start_coach(s: Session, kind: str, sp: spot.Spot) -> None:
-    """Start a coach run for this spot, replacing any older run of the same kind."""
-    _stop_coach(s, kind)
+def _start_coach(s: Session, kind: str, sp: spot.Spot, n: int) -> None:
+    """Start a coach run about the player's decision number `n` (0 is their first of the session).
+
+    The run is kept even if the player moves on before it finishes: what it says belongs to
+    that move, and the hand log shows it there.
+    """
+    key = f"{kind}:{n}"
     task = asyncio.create_task(coach.advise(sp, kind, session_id=s.sid, visitor=s.player))
 
-    def keep_record(done: asyncio.Task) -> None:
-        if not done.cancelled() and not done.exception():
-            s.turns.append(done.result().record())
+    def keep(done: asyncio.Task) -> None:
+        s.tasks.pop(key, None)
+        if done.cancelled() or done.exception():
+            return
+        s.turns.append(done.result().record())
+        s.explained[key] = _coach_json(kind, done.result())
+        if s.table.hand and s.table.hand.result:
+            _save(s)  # the hand was saved before this arrived: save again so a restore has it
 
-    task.add_done_callback(keep_record)
-    s.tasks[kind] = task
+    task.add_done_callback(keep)
+    s.tasks[key] = task
 
 
-def _stop_coach(s: Session, kind: str) -> None:
-    task = s.tasks.pop(kind, None)
+def _stop_coach(s: Session, kind: str, n: int) -> None:
+    """Only for a hint the player switched off by changing mode."""
+    task = s.tasks.pop(f"{kind}:{n}", None)
     if task and not task.done():
-        task.cancel()  # the spot has passed: don't pay for an answer nobody will read
+        task.cancel()
+
+
+def _log_steps(s: Session, steps: list[dict], n: int | None = None) -> None:
+    """Add moves to the current hand's log entry. `n` marks the player's own move with its decision number."""
+    entry = s.log[-1]
+    for i, step in enumerate(steps):
+        entry["steps"].append({"event": step["event"], "board": step["view"]["board"],
+                               **({"n": n} if n is not None and i == 0 else {})})
 
 
 async def _open_turn(s: Session) -> None:
@@ -194,8 +224,11 @@ async def _open_turn(s: Session) -> None:
     if s.table.actor == HUMAN:
         s.solved = await asyncio.to_thread(spot.build, s.table, s.decisions, spot.SAMPLES, s.memory, _scouting(s))
         if s.mode == "hint":
-            _start_coach(s, "hint", s.solved)
+            _start_coach(s, "hint", s.solved, len(s.decisions))
     elif s.table.hand and s.table.hand.result:
+        view = s.table.view()
+        if s.log:
+            s.log[-1].update(result=view["result"], names=[seat["name"] for seat in view["seats"]])
         _save(s)  # the hand is over
         _maybe_scout(s)
         _maybe_film(s)
@@ -267,7 +300,10 @@ def _state(sid: str, s: Session, **extra) -> dict:
     return {"session_id": sid, "player_id": s.player, "mode": s.mode, "view": s.table.view(),
             "reads": [{"seat": seat, "style": bots.STYLES[r["style"]].label, "reason": r["reason"]}
                       for seat, r in sorted(s.reads.items())],
-            "coach_pending": [k for k, t in s.tasks.items() if not t.done()], "best": _best(s),
+            # `n` numbers the player's decisions; the coach's hint and review of a move carry its number
+            "n": len(s.decisions), "best": _best(s),
+            "coach_pending": [kind for kind, n in (("hint", len(s.decisions)), ("review", len(s.decisions) - 1))
+                              if f"{kind}:{n}" in s.tasks and (kind == "review" or s.table.actor == HUMAN)],
             "inbox": s.inbox, **extra}
 
 
@@ -321,7 +357,8 @@ async def new_table(req: NewTable):
 
 @app.get("/api/table/{sid}")
 async def get_table(sid: str):
-    return _state(sid, _session(sid))
+    s = _session(sid)
+    return _state(sid, s, log=s.log, explained=s.explained)  # everything a reloaded page needs
 
 
 @app.post("/api/table/{sid}/deal")
@@ -333,7 +370,10 @@ async def deal(sid: str):
         except RuntimeError as e:
             raise HTTPException(409, str(e))
         start = s.table.view()
+        s.log.append({"hand": start["hand"], "position": start["seats"][HUMAN]["position"],
+                      "cards": start["seats"][HUMAN]["cards"], "steps": []})
         steps = _play_bots(s.table)
+        _log_steps(s, steps)
         await _open_turn(s)
         return _state(sid, s, start=start, steps=steps)
 
@@ -350,12 +390,15 @@ async def act(sid: str, move: Move):
             event = s.table.act(HUMAN, move.action, move.amount)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        _stop_coach(s, "hint")
         graded = solved.grade(move.action, move.amount)  # code grades every move, in either mode
+        n = len(s.decisions)
         s.decisions.append(graded)
         if s.mode == "review":
-            _start_coach(s, "review", solved)
+            _start_coach(s, "review", solved, n)
         steps = [{"event": event, "view": s.table.view()}, *_play_bots(s.table)]
+        if s.log:  # (a session restored from before the log was kept has none)
+            _log_steps(s, steps, n)
+            s.log[-1]["steps"][-len(steps)]["graded"] = asdict(graded)
         await _open_turn(s)
         return _state(sid, s, steps=steps, graded=asdict(graded))
 
@@ -365,18 +408,25 @@ async def set_mode(sid: str, body: Mode):
     s = _session(sid)
     async with s.lock:
         s.mode = body.mode
-        if s.mode == "hint" and s.solved and s.table.actor == HUMAN and "hint" not in s.tasks:
-            _start_coach(s, "hint", s.solved)
+        n = len(s.decisions)
+        if (s.mode == "hint" and s.solved and s.table.actor == HUMAN
+                and f"hint:{n}" not in s.tasks and f"hint:{n}" not in s.explained):
+            _start_coach(s, "hint", s.solved, n)
         if s.mode == "review":
-            _stop_coach(s, "hint")
+            _stop_coach(s, "hint", n)
         return _state(sid, s)
 
 
 @app.get("/api/table/{sid}/coach/{kind}")
-async def get_coach(sid: str, kind: str):
-    """Wait for the coach run that was started in the background, and return what it said."""
+async def get_coach(sid: str, kind: str, n: int | None = None):
+    """Wait for the coach run about decision `n` (default: the current one) and return what it said."""
     s = _session(sid)
-    task = s.tasks.get(kind)
+    if n is None:
+        n = len(s.decisions) - (kind == "review")
+    key = f"{kind}:{n}"
+    if key in s.explained:
+        return s.explained[key]
+    task = s.tasks.get(key)
     if task is None:
         raise HTTPException(404, "The coach has nothing to say right now.")
     try:

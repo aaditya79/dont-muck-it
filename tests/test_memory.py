@@ -175,7 +175,7 @@ def test_the_best_move_is_in_the_response_before_the_coach_answers(client):
         data = client.post(f"/api/table/{sid}/deal", json={}).json()
     best = data["best"]
     assert best["hand"] == data["view"]["hand"] and best["move"] in ("fold", "check", "call", "raise")
-    assert best["headline"].startswith("Best move against these bots, assuming no more betting: ")
+    assert best["headline"].startswith(f"Best move {coach.ASSUMPTION}: ")
     hint = client.get(f"/api/table/{sid}/coach/hint").json()
     assert (hint["move"], hint["raise_to_bb"], hint["headline"]) == (best["move"], best["raise_to_bb"], best["headline"])
     assert client.post(f"/api/table/{sid}/mode", json={"mode": "review"}).json()["best"] is None  # not in Review mode
@@ -200,11 +200,17 @@ def test_sessions_are_saved_restored_and_remembered(client):
     assert [s["stack"] for s in again["view"]["seats"]] == doc["table"]["stacks"]
     assert client.get(f"/api/table/{sid}/stats").json() == stats
     assert client.get(f"/api/table/{sid}/turns").json() == turns
+    # The hand log comes back too: every hand, with its moves and how it ended.
+    assert [h["hand"] for h in again["log"]] == list(range(1, 26)) == [h["hand"] for h in doc["log"]]
+    assert all(h["result"]["payoffs"] and h["names"][0] == "You" for h in again["log"])
+    mine = [st for h in again["log"] for st in h["steps"] if "n" in st]
+    assert [st["n"] for st in mine] == list(range(len(mine))) and all("graded" in st for st in mine)
     assert play_hands(client, sid, 1)["view"]["hand"] == 26
     assert client.get("/api/table/../../etc/passwd").status_code == 404
     assert client.get("/api/table/no-such-session-0000").status_code == 404
 
     # A new session for the same player starts with the first one's leaks as memory.
+    saved(sid)  # hand 26 is written before the next session reads the player's history
     second = client.post("/api/table", json={"bots": ["station"], "mode": "hint", "player_id": PLAYER}).json()
     memory = server._sessions[second["session_id"]].memory
     assert memory == leaks.merge([saved(sid) and storage.open_store().get(f"players/{PLAYER}/{sid}.json")["leaks"]])

@@ -39,6 +39,25 @@ def test_shoving_every_hand_does_not_win(style):
     assert bb_per_100(style, shove) < 10
 
 
+def overbet(after_the_flop_only: bool):
+    """Bet or raise five times the pot whenever possible, without looking at the cards."""
+    def move(table: Table) -> None:
+        legal, view = table.legal(), table.view()
+        if not legal["can_raise"] or (after_the_flop_only and view["street"] == "preflop"):
+            return table.act(HUMAN, "call")
+        to = max(s["bet"] for s in view["seats"]) + legal["to_call"] + 5 * (view["pot"] + legal["to_call"])
+        table.act(HUMAN, "raise", max(legal["min_raise_to"], min(legal["max_raise_to"], int(to // 50 * 50))))
+    return move
+
+
+@pytest.mark.parametrize("style", bots.STYLES)
+@pytest.mark.parametrize("after_the_flop_only", [False, True])
+def test_betting_five_times_the_pot_every_time_does_not_win(style, after_the_flop_only):
+    # A single big bet does fold out most hands, as it should against a player who never did it
+    # before. Doing it every time loses: measured between -158 and -1,258 BB per 100 hands.
+    assert bb_per_100(style, overbet(after_the_flop_only)) < -100
+
+
 @pytest.mark.parametrize("style", bots.STYLES)
 def test_folding_every_hand_loses_about_the_blinds(style):
     # Heads-up the blinds cost 0.75 BB a hand, so 75 BB per 100 hands is the most this can lose.

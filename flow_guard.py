@@ -478,7 +478,7 @@ def check_advice(spot: Spot, ledger: Ledger, move: str, raise_to_bb: float | Non
     move_ok = spot.is_best(move, raise_to_bb)
     if not move_ok:
         said = f"raise to {raise_to_bb} BB" if move == "raise" else move
-        problems.append(Problem("wrong_move", f"'{said}' is not the best move in the actions table (rank 1)."))
+        problems.append(Problem("wrong_move", f"'{said}' is not the recommended move in the actions table."))
     if not claims:
         problems.append(Problem("bad_citation", "There are no claims."))
     for i, c in enumerate(claims):

@@ -88,7 +88,7 @@ def test_ledger_numbers_rows_and_keeps_failures(live_spot):
 
 
 ROW = {"move": "raise", "size": "half pot", "raise_to_bb": 3.0, "ev_bb": -4.89, "equity_pct": 47.8,
-       "hero_class": "77", "hero_cards": "7h 7d", "is_best": True}
+       "hero_class": "77", "hero_cards": "7h 7d", "recommended": True}
 VALUES = [3.0, 4.89, 47.8, 77.0, 7.0, 7.0]  # numbers_in(ROW.values())
 
 
@@ -502,13 +502,13 @@ def test_a_sentence_about_one_move_cannot_cite_another_moves_row():
     shove, check = rows["raiseall in"], rows["check"]
     def cite(text, row):
         return Claim(text=text, value=row["ev_bb"], table="actions", column="ev_bb", row_id=row["row"])
-    wrong = check_advice(s, ledger, "raise", shove["raise_to_bb"], [cite(f"Checking gains {shove['ev_bb']:g} BB.", shove)])
+    wrong = check_advice(s, ledger, "raise", s.best["raise_to_bb"], [cite(f"Checking gains {shove['ev_bb']:g} BB.", shove)])
     assert [p.reason for p in wrong.problems] == ["wrong_row"]
     fine = [cite(f"Going all in gains {shove['ev_bb']:g} BB compared with folding.", shove),
             cite(f"Betting here gains {shove['ev_bb']:g} BB.", shove),
             cite(f"Checking gains {check['ev_bb']:g} BB.", check),
             cite(f"This gains {shove['ev_bb']:g} BB.", shove)]
-    assert check_advice(s, ledger, "raise", shove["raise_to_bb"], fine).clean
+    assert check_advice(s, ledger, "raise", s.best["raise_to_bb"], fine).clean
 
 
 @pytest.mark.parametrize("text, streets, moves", [
