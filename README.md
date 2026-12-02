@@ -60,7 +60,6 @@ IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 | Model routing and reasoning effort | `coach.py` (`pick_route`): flash-lite for clear spots, flash at medium effort for close ones | live |
 | Rate-limit handling | `coach.py` (`_run_agent`): 3 calls at a time, backoff, fallback model | tests |
 | Memory across sessions | `leaks.py`, `storage.py`, `coach.py` (`remembered`, `memory_note`) | tests |
-| Multi-agent, parallel fan-out | `scout.py`: one Scout run per hidden-style bot, in parallel | tests |
 | Background agent | `coach.py` (`film_study`), `app.py` (`_maybe_film`): film study inbox | tests |
 | Tracing | `tracing.py`: Langfuse, one trace per coach turn | live |
 | Evals | `evals/gold.py`, `evals/run.py`, `evals/gold_spots.json` | 5-spot pilot live |
@@ -92,6 +91,7 @@ Settings (environment variables, all optional):
 | `SESSIONS_BUCKET` | Cloud Storage bucket for saved sessions. Without it, files go to `.sessions/`. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_HOST` | Turn tracing on. Read from `.env` locally. |
 | `COACH=off` | No model calls; hints come from the code template. |
+| `VISITOR_CAP`, `DAILY_CAP` | Coach turns allowed per day, per visitor and overall. Over the limit, hints come from code. |
 | `COACH_LOG` | A file that gets one JSON line per coach turn. |
 
 The models need Google Cloud credentials with Vertex AI access (`gcloud auth application-default login`).
