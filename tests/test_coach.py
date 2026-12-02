@@ -195,9 +195,9 @@ def test_a_close_spot_goes_to_the_strong_model_with_more_reasoning():
     assert route.kind == "close" and route.gap_bb < 1 and route.models == (coach.MODEL, coach.FAST_MODEL)
     result, (strong, fast) = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
     assert result.status == "passed" and fast.calls == []
-    assert {c["effort"] for c in strong.calls} == {"medium"}
+    assert {c["effort"] for c in strong.calls} == {coach.CLOSE_EFFORT} == {"low"}
     record = result.record()
-    assert (record["route"], record["model"], record["effort"], record["gap_bb"]) == ("close", coach.MODEL, "medium", route.gap_bb)
+    assert (record["route"], record["model"], record["effort"], record["gap_bb"]) == ("close", coach.MODEL, "low", route.gap_bb)
 
 
 def test_model_errors_move_to_the_other_model():
@@ -237,3 +237,30 @@ def test_every_turn_is_logged(tmp_path, monkeypatch):
     assert first["first_draft_reasons"] == ["spelled_number"] and first["spelled_numbers_caught"] == 1
     assert first["model"] == coach.FAST_MODEL and first["route"] == "clear"
     assert second["template"] and not second["first_draft_blocked"] and second["model"] is None
+
+
+def test_claims_are_shown_without_raw_citations():
+    """Sentences the live coach wrote on Dec 2. The chip beside a claim already shows its source."""
+    shown = {
+        "Folding is less profitable, yielding an expected value of 0 BB (actions.ev_bb, q2.r1).": "Folding is less profitable, yielding an expected value of 0 BB.",
+        "Folding is our next best option, which yields an expected value of 0 BB (row q2.r1, actions, ev_bb).": "Folding is our next best option, which yields an expected value of 0 BB.",
+        "We only need 9.8% equity to make a profitable call based on spot.pot_odds_pct (row q1.r1).": "We only need 9.8% equity to make a profitable call.",
+        "Folding is a worse option, yielding an expected value of 0.0 BB in actions.ev_bb (row q2.r1).": "Folding is a worse option, yielding an expected value of 0.0 BB.",
+        "Calling gains 1.62 BB, as shown in actions.ev_bb row q1.r1.": "Calling gains 1.62 BB.",
+        # nothing else is touched: numbers, the assumption in brackets, hands and sizes
+        "Calling gains 1.62 BB against these bots, assuming no more betting (all in only if it wins by 3 BB or more).":
+            "Calling gains 1.62 BB against these bots, assuming no more betting (all in only if it wins by 3 BB or more).",
+        "With A9s you win 46.6% of the time (against 2 opponents).": "With A9s you win 46.6% of the time (against 2 opponents).",
+        "Raising to 3.5 BB gains 0.24 BB.": "Raising to 3.5 BB gains 0.24 BB.",
+    }
+    for said, seen in shown.items():
+        assert coach.display_text(said) == seen
+
+
+def test_the_coach_is_told_to_say_you_and_we_is_flagged(table):
+    s = spot.build(table, samples=500)
+    _, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
+    assert 'Never "we", "our" or "us"' in model.calls[0]["system"]
+    assert coach.says_we("Our hand beats 91.1% of all possible hands.") and coach.says_we("If we raise, he folds 49.9% of the time.")
+    assert not coach.says_we("You win 46.6% of the time.") and not coach.says_we("The house wins; use your stack.")
+    assert not any(coach.says_we(c.text) for c in coach.template_claims(s))

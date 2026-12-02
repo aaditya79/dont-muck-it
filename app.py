@@ -403,7 +403,7 @@ def _coach_json(kind: str, c: coach.Coaching) -> dict:
     return {
         "kind": kind, "hand": c.info.get("hand"), "street": c.info.get("street"),
         "status": c.status, "move": c.move, "raise_to_bb": c.raise_to_bb,
-        "headline": c.headline, "note": c.note, "claims": [claim.model_dump() for claim in c.claims],
+        "headline": c.headline, "note": c.note, "claims": [{**claim.model_dump(), "text": coach.display_text(claim.text)} for claim in c.claims],
         "queries": [{"id": q.id, "sql": q.sql, "rows": len(q.rows), "refused": q.refused, "error": q.error}
                     for q in c.queries],
         "blocked": [[{"reason": p.reason, "detail": p.detail} for p in answer] for answer in c.blocked],

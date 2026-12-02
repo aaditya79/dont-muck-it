@@ -30,6 +30,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from collections import Counter
 from contextlib import asynccontextmanager
@@ -56,11 +57,35 @@ from poker.spot import TABLES, Spot, describe
 MODEL = "vertex_ai/gemini-3.5-flash"
 FAST_MODEL = "vertex_ai/gemini-3.5-flash-lite"
 CLOSE_BB = 1.0                 # top two moves closer than this: a close spot
-CLOSE_EFFORT = os.environ.get("CLOSE_EFFORT", "medium")  # reasoning effort for close spots (live: high took 30.6 s, medium 16.1 s)
+# Reasoning effort for close spots. On the 10-spot close set (Dec 2): low passed 97% of first drafts at a
+# 8.8 s median (run 20261202-183632-7036acf), medium 77% at 26 s (run 20261202-181255-506b5e7).
+CLOSE_EFFORT = os.environ.get("CLOSE_EFFORT", "low")
 MAX_TURNS = flow_guard.MAX_QUERIES + 4  # room for every allowed query, the limit notice, and the answer
 BACKOFF_SECONDS = (1, 4)       # waits before retrying the first model, then the other model gets one try
 _slots = asyncio.Semaphore(3)  # Vertex returns 429 under parallel load
 ASSUMPTION = "against these bots, assuming no more betting (all in only if it wins by 3 BB or more)"  # what "best move" means here
+# How the coach is asked to write. Wording only: no rule about numbers or moves.
+VOICE = '''- Talk to the player as "you" ("you win 40% of the time", "your hand"). Never "we", "our" or "us".
+- Don't write table, column or row names in a sentence ("actions.ev_bb", "row q2.r1"): the citation fields carry them.'''
+
+_CITED_IN_TEXT = re.compile(
+    r"\s*\((?=[^)]*(?:\b[a-z_]+\.[a-z_]+\b|\bq\d+\.r\d+\b|\brow \d))[^)]*\)"                      # (actions.ev_bb, q1.r1)
+    r"|,?\s*(?:as (?:shown|found) |found |shown )?(?:in|from|based on|per|according to)\s+(?:the\s+)?[a-z_]+\.[a-z_]+\b(?:\s+row)?"  # in actions.ev_bb
+    r"|\s*\b(?:in |at |from )?row q\d+\.r\d+\b|\s*\bq\d+\.r\d+\b", re.IGNORECASE)
+_WE = re.compile(r"\b(?:we|we're|we've|we'll|our|ours|us)\b", re.IGNORECASE)
+
+
+def display_text(text: str) -> str:
+    """A claim's sentence as the player sees it: without table, column or row names (the source chip shows those)."""
+    text = re.sub(r"\s+([.,;:!?])", r"\1", _CITED_IN_TEXT.sub("", text))
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def says_we(text: str) -> bool:
+    """True when a sentence talks as "we/our" instead of to the player as "you"."""
+    return bool(_WE.search(text))
+
+
 HIDDEN_CARDS = ("I can't see the bots' hidden cards. They are a blocked source, "
                 "so the flow guard refuses any query that tries to read them.")
 log = logging.getLogger("coach")
@@ -252,6 +277,7 @@ How to answer:
 - The numbers look one step ahead: opponents respond to this move, then there is no more betting.
   So a move is best "{ASSUMPTION}". Never call it optimal, GTO, guaranteed, or always right.
 - Write cards and hands the way the tables do (Ah, T9s). Keep it plain: a beginner should understand.
+{VOICE}
 - The opponents' hole cards are hidden. Don't try to read them.
 {chr(10).join("- " + n for n in notes)}"""
 
@@ -291,7 +317,8 @@ How to answer:
 - The column must fit the sentence:
 {_column_rules()}
 - If the tables can't answer the question, or it isn't about this poker session, return no claims.
-- Never call a move optimal, GTO, guaranteed, or always right. Keep it plain and short."""
+- Never call a move optimal, GTO, guaranteed, or always right. Keep it plain and short.
+{VOICE}"""
 
 
 FILM_STUDY = """
@@ -304,7 +331,8 @@ stretch of hands, done in the background while they keep playing. They read it l
   sessions that showed up again.
 - Give 2 to 4 claims, the costliest thing first. Each claim still states exactly one cell.
   A claim about one decision may name its hand, street and cards from the same row.
-- Describe what happened. Don't promise results and don't scold."""
+- Describe what happened. Don't promise results and don't scold.
+""" + VOICE
 
 
 @output_guardrail
