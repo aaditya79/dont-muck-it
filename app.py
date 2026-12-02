@@ -20,6 +20,7 @@ server restart and the player's leaks carry over to their next session.
 
 import asyncio
 import logging
+import threading
 import os
 import re
 import secrets
@@ -84,6 +85,8 @@ class Session:
     filmed: int = 0                                               # last hand a film study has covered
     filming: asyncio.Task | None = None                           # a film study in progress
     inbox: int = 0                                                # notes in this player's inbox
+    challenge: str | None = None                                  # the challenge this table belongs to
+    nickname: str = ""                                            # shown on the challenge's results
 
 
 _sessions: dict[str, Session] = {}
@@ -95,6 +98,13 @@ class NewTable(BaseModel):
     mode: str = Field("hint", pattern="^(hint|review)$")
     mystery: bool = False
     player_id: str | None = Field(None, pattern="^[A-Za-z0-9_-]{16,64}$")
+    challenge: str | None = Field(None, pattern="^[A-Za-z0-9_-]{8,32}$")  # play a challenge: its bots and deals
+    nickname: str | None = Field(None, max_length=20)
+
+
+class NewChallenge(BaseModel):
+    bots: list[str] = Field(min_length=1, max_length=5)
+    mystery: bool = False
 
 
 class Move(BaseModel):
@@ -125,7 +135,8 @@ def _session(sid: str) -> Session:
                 reads={int(seat): r for seat, r in doc.get("reads", {}).items()},
                 log=doc.get("log", []), explained=doc.get("explained", {}),
                 log_missing="log" not in doc and bool(doc["table"]["hands"]),
-                filmed=doc.get("filmed", 0), inbox=len(_inbox(doc["player"])))
+                filmed=doc.get("filmed", 0), inbox=len(_inbox(doc["player"])),
+                challenge=doc.get("challenge"), nickname=doc.get("nickname", ""))
     if not s:
         raise HTTPException(404, "No session found with that ID.")
     return s
@@ -151,6 +162,7 @@ def _save(s: Session) -> None:
     session = {"session_id": s.sid, "player": s.player, "saved_at": time.time(), "mode": s.mode,
                "table": s.table.snapshot(), "decisions": decisions, "turns": s.turns,
                "reads": {str(seat): r for seat, r in s.reads.items()}, "filmed": s.filmed,
+               "challenge": s.challenge, "nickname": s.nickname,
                # only finished hands: the table itself is saved between hands, and the log must match it
                "log": [dict(h, steps=list(h["steps"])) for h in s.log if h.get("result")], "explained": dict(s.explained)}
     summary = {"session_id": s.sid, "saved_at": session["saved_at"], "hands": len(session["table"]["hands"]),
@@ -246,6 +258,8 @@ async def _open_turn(s: Session) -> None:
         _save(s)  # the hand is over
         _maybe_scout(s)
         _maybe_film(s)
+        if s.challenge and len(s.table.history) >= CHALLENGE_HANDS:
+            await asyncio.to_thread(_post_result, s.challenge, _result(s))
 
 
 def _players(s: Session) -> str:
@@ -311,7 +325,53 @@ def _maybe_scout(s: Session) -> None:
     s.scouting = asyncio.create_task(run())
 
 
+# ---- challenges: the same 20 deals against the same bots, ranked by decisions ---------
+
+CHALLENGE_HANDS = 20
+_challenge_lock = threading.Lock()  # one server instance: results are added one at a time
+
+
+def _result(s: Session) -> dict:
+    """A finished challenge, scored on decisions and never on chips won."""
+    best = sum(d.bb_lost <= spot.TIE_BB for d in s.decisions)
+    return {"session": s.sid[:8], "nickname": s.nickname, "decisions": len(s.decisions), "best": best,
+            "pct_best": round(100 * best / len(s.decisions), 1) if s.decisions else 0.0,
+            "bb_lost": round(sum(d.bb_lost for d in s.decisions), 2), "finished_at": time.time()}
+
+
+def _post_result(cid: str, result: dict) -> None:
+    try:
+        with _challenge_lock:
+            store = storage.open_store()
+            doc = store.get(f"challenges/{cid}.json")
+            if doc:
+                doc["results"] = [r for r in doc["results"] if r["session"] != result["session"]] + [result]
+                store.put(f"challenges/{cid}.json", doc)
+    except Exception:  # like a failed save, this must never break the game
+        log.exception("Could not post a result to challenge %s", cid)
+
+
+def _challenge(cid: str) -> dict:
+    doc = storage.open_store().get(f"challenges/{cid}.json") if SESSION_ID.fullmatch(cid.ljust(16, "0")) else None
+    if not doc:
+        raise HTTPException(404, "No challenge found with that link.")
+    return doc
+
+
+def _challenge_json(doc: dict) -> dict:
+    """What a visitor may know about a challenge. Never the seed: the deals can be worked out from it."""
+    ranked = sorted(doc["results"], key=lambda r: (-r["pct_best"], r["bb_lost"], r["finished_at"]))
+    return {"challenge_id": doc["id"], "hands": doc["hands"], "mystery": doc["mystery"],
+            "bots": [None if doc["mystery"] else {"style": b, "name": BOT_NAMES[b], "label": bots.STYLES[b].label} for b in doc["bots"]],
+            "results": [{"place": i, "nickname": r["nickname"] or f"Player {r['session'][:4]}", "session": r["session"],
+                         "pct_best": r["pct_best"], "best": r["best"], "decisions": r["decisions"], "bb_lost": r["bb_lost"]}
+                        for i, r in enumerate(ranked, 1)]}
+
+
 def _state(sid: str, s: Session, **extra) -> dict:
+    if s.challenge:
+        extra = {"challenge": {"id": s.challenge, "hands": CHALLENGE_HANDS, "played": sum(1 for h in s.table.history if h.result),
+                               "session": sid[:8]}, **extra}
     return {"session_id": sid, "player_id": s.player, "mode": s.mode, "view": s.table.view(),
             "reads": [{"seat": seat, "style": bots.STYLES[r["style"]].label, "reason": r["reason"]}
                       for seat, r in sorted(s.reads.items())],
@@ -368,14 +428,37 @@ def styles():
 @app.post("/api/table")
 async def new_table(req: NewTable):
     try:
-        table = Table(req.bots, seed=secrets.randbits(32), mystery=req.mystery)
+        if req.challenge:  # the challenge decides the bots and the deals; the coach reviews after each move
+            doc = await asyncio.to_thread(_challenge, req.challenge)
+            table, req.mode = Table(doc["bots"], mystery=doc["mystery"], deal_seed=doc["seed"]), "review"
+        else:
+            table = Table(req.bots, seed=secrets.randbits(32), mystery=req.mystery)
     except ValueError as e:
         raise HTTPException(400, str(e))
     sid, player = secrets.token_urlsafe(16), req.player_id or secrets.token_urlsafe(16)
     memory = await asyncio.to_thread(_memory, player, sid)
     notes = await asyncio.to_thread(_inbox, player)
-    _sessions[sid] = Session(table, req.mode, sid=sid, player=player, memory=memory, inbox=len(notes))
+    _sessions[sid] = Session(table, req.mode, sid=sid, player=player, memory=memory, inbox=len(notes),
+                             challenge=req.challenge, nickname=re.sub(r"[^\w .'-]", "", req.nickname or "").strip()[:20])
     return _state(sid, _sessions[sid])
+
+
+@app.post("/api/challenge")
+async def new_challenge(req: NewChallenge):
+    """A link a friend can open: the same bots and the same 20 deals for everyone who plays it."""
+    try:
+        Table(req.bots, mystery=req.mystery)  # the same checks a table makes
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    doc = {"id": secrets.token_urlsafe(9), "seed": secrets.randbits(32), "bots": req.bots, "mystery": req.mystery,
+           "hands": CHALLENGE_HANDS, "created_at": time.time(), "results": []}
+    await asyncio.to_thread(storage.open_store().put, f"challenges/{doc['id']}.json", doc)
+    return _challenge_json(doc)
+
+
+@app.get("/api/challenge/{cid}")
+async def get_challenge(cid: str):
+    return _challenge_json(await asyncio.to_thread(_challenge, cid))
 
 
 @app.get("/api/table/{sid}")
@@ -389,6 +472,8 @@ async def get_table(sid: str):
 async def deal(sid: str):
     s = _session(sid)
     async with s.lock:
+        if s.challenge and sum(1 for h in s.table.history if h.result) >= CHALLENGE_HANDS:
+            raise HTTPException(409, f"This challenge is {CHALLENGE_HANDS} hands, and you have played them all.")
         try:
             s.table.start_hand()
         except RuntimeError as e:
@@ -431,6 +516,8 @@ async def act(sid: str, move: Move):
 @app.post("/api/table/{sid}/mode")
 async def set_mode(sid: str, body: Mode):
     s = _session(sid)
+    if s.challenge and body.mode != "review":
+        raise HTTPException(409, "A challenge is played in Review mode, so nobody gets the answer first.")
     async with s.lock:
         s.mode = body.mode
         n = len(s.decisions)

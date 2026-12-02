@@ -1,6 +1,7 @@
 """Server checks: the coach starts in the background, never blocks a move, and no model is called."""
 
 import asyncio
+import json
 import time
 
 import pytest
@@ -148,3 +149,43 @@ def test_a_whole_session_with_the_coach_off(client, monkeypatch):
     assert len(turns) == hints > 0 and all(t["model_requests"] == 0 for t in turns)
     assert client.get("/api/table/nope/coach/hint").status_code == 404
     assert client.post(f"/api/table/{sid}/act", json={"action": "call"}).status_code == 409
+
+
+def test_a_challenge_gives_everyone_the_same_deals_and_ranks_by_decisions(client, monkeypatch):
+    """Two players open the same challenge link. One follows the best move, one calls everything.
+    Both see the same cards in all 20 hands; the results rank by % best move found, not by chips."""
+    monkeypatch.setenv("COACH", "off")
+    made = client.post("/api/challenge", json={"bots": ["station", "bluffer"]}).json()
+    cid = made["challenge_id"]
+    assert "seed" not in made and made["hands"] == 20 and [b["name"] for b in made["bots"]] == ["Station Sam", "Bluffing Bo"]
+
+    def play(nickname, follow):
+        data = client.post("/api/table", json={"bots": ["tight"], "mode": "hint", "challenge": cid, "nickname": nickname}).json()
+        sid, cards = data["session_id"], []
+        assert data["mode"] == "review" and len(data["view"]["seats"]) == 3  # the challenge's table, not the one asked for
+        assert client.post(f"/api/table/{sid}/mode", json={"mode": "hint"}).status_code == 409
+        for hand in range(1, 21):
+            data = client.post(f"/api/table/{sid}/deal", json={}).json()
+            cards.append((data["start"]["button"], data["start"]["seats"][0]["cards"]))
+            while data["view"]["legal"]:
+                legal = data["view"]["legal"]
+                if follow:
+                    move = server._sessions[sid].solved.best  # the page isn't told the best move in Review mode
+                    body = {"action": move["move"], "amount": int(move["raise_to_bb"] * 100) if move["raise_to_bb"] else None}
+                else:
+                    body = {"action": "call" if legal["to_call"] else "check"}
+                data = client.post(f"/api/table/{sid}/act", json=body).json()
+            assert data["challenge"]["played"] == hand
+        assert client.post(f"/api/table/{sid}/deal", json={}).status_code == 409  # 20 hands and no more
+        return sid, cards
+
+    (ace, ace_cards), (fish, fish_cards) = play("Ace", True), play("<b>Fish</b>", False)
+    assert ace_cards == fish_cards
+    results = client.get(f"/api/challenge/{cid}").json()["results"]
+    assert [r["nickname"] for r in results] == ["Ace", "bFishb"] and [r["place"] for r in results] == [1, 2]
+    assert results[0]["pct_best"] == 100 and results[0]["bb_lost"] == 0 and results[1]["pct_best"] < 100 and results[1]["bb_lost"] > 0
+    assert "seed" not in json.dumps(client.get(f"/api/challenge/{cid}").json())
+    assert client.get("/api/challenge/nope-nope").status_code == 404
+    server._sessions.clear()  # a restart: the session comes back as a finished challenge
+    back = client.get(f"/api/table/{fish}").json()
+    assert back["challenge"] == {"id": cid, "hands": 20, "played": 20, "session": fish[:8]} and back["mode"] == "review"
