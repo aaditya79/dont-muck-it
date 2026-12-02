@@ -206,10 +206,8 @@ def test_the_runner_calls_nothing_without_live():
 
 def test_only_a_complete_run_gets_a_report(tmp_path):
     folder, stamp = run.new_run(tmp_path)
-    record = {**stamp, "repeat": 1, "id": "g01", "arm": "alone", "best_kind": "call", "move": "call", "right_move": True,
-              "numbers": 0, "unsourced_numbers": 0, "seconds": 1.0, "error": None, "model": None,
-              "model_requests": 1, "input_tokens": 10, "output_tokens": 5, "provider_errors": 0, "rate_limited": 0,
-              "request_seconds": 0.9, "queue_seconds": 0, "backoff_seconds": 0}
+    saved = run.RESULTS / "20261202-013618-7ac07e0" / "alone.jsonl"   # one real record from a saved run
+    record = {**json.loads(saved.read_text().splitlines()[0]), **stamp}
     meta = {**stamp, "set": "gold", "spots": 1, "repeats": 1, "arms": ["alone"], "model": "m", "parallel": 3,
             "langfuse_session": None, "status": "running"}
     (folder / "meta.json").write_text(json.dumps(meta))
