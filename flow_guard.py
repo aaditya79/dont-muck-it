@@ -315,7 +315,7 @@ MEANINGS = [
 @dataclass(frozen=True)
 class Problem:
     """One rule the coach's answer broke. `reason` is what the evals count by."""
-    reason: str               # wrong_move, invented_number, wrong_column, spelled_number, overclaim, bad_citation
+    reason: str               # wrong_move, invented_number, wrong_column, wrong_row, uninformative, spelled_number, overclaim, bad_citation
     detail: str               # the sentence the coach is shown on its retry
     claim: int | None = None  # which claim (0-based), or None for the move
 
@@ -426,6 +426,10 @@ def check_row(ledger: Ledger, c: Claim, spot: Spot | None = None, mode: str = "h
     if named and isinstance(row.get("street"), str) and row["street"] not in named:
         return [("wrong_row", f"The sentence is about {' or '.join(sorted(named))}, but row {c.row_id} is a "
                               f"{row['street']} row.")]
+    if table == "actions" and spot is not None and row.get("move") == "fold" and c.column.lower() == "ev_bb":
+        # Folding gains 0 BB by definition (every ev_bb is measured against folding), so the sentence says nothing.
+        return [("uninformative", "Folding gains 0 BB by definition, so this tells the player nothing. To explain a fold, "
+                                  "compare spot.equity_pct with spot.pot_odds_pct, the equity a call needs.")]
     if table == "actions" and isinstance(row.get("move"), str):
         moves = moves_named(c.text)
         if moves and row["move"] not in moves:

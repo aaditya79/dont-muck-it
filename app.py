@@ -198,7 +198,10 @@ def _start_coach(s: Session, kind: str, sp: spot.Spot, n: int) -> None:
 
     def keep(done: asyncio.Task) -> None:
         s.tasks.pop(key, None)
-        if done.cancelled() or done.exception():
+        if done.cancelled():
+            return
+        if done.exception():
+            logging.getLogger("coach").error("coach run %s failed: %r", key, done.exception())
             return
         s.turns.append(done.result().record())
         s.explained[key] = _coach_json(kind, done.result())
@@ -216,11 +219,16 @@ def _stop_coach(s: Session, kind: str, n: int) -> None:
         task.cancel()
 
 
+def _chips(view: dict) -> dict:
+    """Where the chips are in one view of the table: what a replay of the hand needs for each step."""
+    return {"stacks": [x["stack"] for x in view["seats"]], "bets": [x["bet"] for x in view["seats"]], "pot": view["pot"]}
+
+
 def _log_steps(s: Session, steps: list[dict], n: int | None = None) -> None:
     """Add moves to the current hand's log entry. `n` marks the player's own move with its decision number."""
     entry = s.log[-1]
     for i, step in enumerate(steps):
-        entry["steps"].append({"event": step["event"], "board": step["view"]["board"],
+        entry["steps"].append({"event": step["event"], "board": step["view"]["board"], **_chips(step["view"]),
                                **({"n": n} if n is not None and i == 0 else {})})
 
 
@@ -387,7 +395,8 @@ async def deal(sid: str):
             raise HTTPException(409, str(e))
         start = s.table.view()
         s.log.append({"hand": start["hand"], "position": start["seats"][HUMAN]["position"],
-                      "cards": start["seats"][HUMAN]["cards"], "steps": []})
+                      "cards": start["seats"][HUMAN]["cards"], "steps": [], "button": start["button"], "start": _chips(start),
+                      "seats": [{"name": x["name"], "style": x["style"], "position": x["position"]} for x in start["seats"]]})
         steps = _play_bots(s.table)
         _log_steps(s, steps)
         await _open_turn(s)

@@ -142,6 +142,7 @@ class Coaching:
             "invented_numbers_caught": every.count("invented_number"),
             "wrong_columns_caught": every.count("wrong_column"),
             "wrong_rows_caught": every.count("wrong_row"),
+            "uninformative_caught": every.count("uninformative"),
             "spelled_numbers_caught": every.count("spelled_number"),
             "wrong_moves_caught": every.count("wrong_move"),
             "overclaims_caught": every.count("overclaim"),
@@ -199,6 +200,11 @@ def instructions(ctx: RunContextWrapper[CoachContext], agent: Agent) -> str:
         notes.append("Several opponents are in. Use spot.equity_pct for the chance to beat them all.")
     if info.to_call:
         notes.append("There is a bet to call, so spot.pot_odds_pct and spot.equity_pct are worth a claim each.")
+        if spot.best["move"] == "fold":
+            notes.append("The best move is fold. Explain it by comparing the chance to win with the price of calling, "
+                         "for example \"You win 9.4% of the time but need 29% to call\", citing spot.equity_pct. The price alone "
+                         "(\"A call needs 29% to break even\") cites spot.pot_odds_pct. Don't cite ev_bb for the fold row: folding gains 0 BB by definition, "
+                         "and the flow guard blocks that claim.")
     if any(o.label == "unknown" for o in info.opponents):
         notes.append("Opponent styles are unknown at this table, so don't describe how they play.")
     if info.street == 0:
@@ -388,7 +394,12 @@ def memory_note(spot: Spot, mode: str) -> str | None:
 def template_claims(spot: Spot) -> list[Claim]:
     """The claims code can always make, straight from the tables."""
     best = spot.best
-    equity = spot.con.cursor().execute("SELECT equity_pct FROM spot").fetchone()[0]
+    equity, price = spot.con.cursor().execute("SELECT equity_pct, pot_odds_pct FROM spot").fetchone()
+    if best["move"] == "fold":  # "it gains 0 BB compared with folding" would say nothing
+        return [Claim(text=f"You win {equity:g}% of the time but need {price:g}% to call.", value=equity,
+                      table="spot", column="equity_pct", row_id="code"),
+                Claim(text=f"A call needs {price:g}% to break even.", value=price,
+                      table="spot", column="pot_odds_pct", row_id="code")]
     return [
         Claim(text=f"It gains {best['ev_bb']:g} BB compared with folding.", value=best["ev_bb"],
               table="actions", column="ev_bb", row_id="code"),

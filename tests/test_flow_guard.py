@@ -520,3 +520,27 @@ def test_a_sentence_about_one_move_cannot_cite_another_moves_row():
 ])
 def test_what_a_sentence_is_about(text, streets, moves):
     assert streets_named(text) == streets and moves_named(text) == moves
+
+
+def test_a_fold_is_not_explained_by_what_folding_gains():
+    """"Folding gains 0 BB compared with folding" is true and says nothing: blocked as uninformative."""
+    s = river_spot(("3d", "5h"), {"AA": 1.0}, to_call=3000)
+    assert s.best["move"] == "fold"
+    ledger = Ledger(s.con)
+    ledger.run("SELECT * FROM actions ORDER BY rank")
+    ledger.run("SELECT * FROM spot")
+    fold = next({**r, "row": f"q1.r{i}"} for i, r in enumerate(ledger.queries[0].rows, 1) if r["move"] == "fold")
+    here = ledger.queries[1].rows[0]
+    empty = Claim(text="This move gains 0 BB compared with folding.", value=fold["ev_bb"], table="actions", column="ev_bb", row_id=fold["row"])
+    problem, = check_advice(s, ledger, "fold", None, [empty]).problems
+    assert problem.reason == "uninformative" and "pot_odds_pct" in problem.detail
+    # What the prompt asks for instead passes: the chance to win against the price of calling.
+    odds = Claim(text=f"You win {here['equity_pct']:g}% of the time but need {here['pot_odds_pct']:g}% to call.",
+                 value=here["equity_pct"], table="spot", column="equity_pct", row_id="q2.r1")
+    price = Claim(text=f"A call needs {here['pot_odds_pct']:g}% to break even.", value=here["pot_odds_pct"],
+                  table="spot", column="pot_odds_pct", row_id="q2.r1")
+    assert check_advice(s, ledger, "fold", None, [odds, price]).clean
+    # The claims code writes when the coach is unavailable follow the same rule.
+    from coach import template_claims
+    assert [c.column for c in template_claims(s)] == ["equity_pct", "pot_odds_pct"]
+    assert "need" in template_claims(s)[0].text and "compared with folding" not in template_claims(s)[0].text

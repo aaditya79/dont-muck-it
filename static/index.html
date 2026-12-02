@@ -92,8 +92,7 @@ legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
 /* avatars: a simple icon per playing style, never a person */
 .avatar { position: relative; flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
   background: #18242b; border: 2px solid var(--brass-dark); color: var(--brass); font-weight: 800; font-size: 15px; }
-.avatar svg.icon { width: 60%; height: 60%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.avatar.hero { background: var(--brass); color: var(--slate); border-color: #f0d48a; }
+.avatar svg.face { display: block; width: 100%; height: 100%; border-radius: 50%; }
 .avatar .ring { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); transform: rotate(-90deg); display: none; }
 .avatar .ring circle { fill: none; stroke: var(--chalk); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 120; stroke-dashoffset: 120; }
 .avatar.thinking .ring { display: block; }
@@ -135,7 +134,12 @@ header .name { font-weight: 800; font-size: 20px; margin-right: auto; letter-spa
   padding: 12px; display: grid; gap: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
 .menu-body .label { font-size: 13px; color: var(--muted); margin: 0 0 4px; }
 .menu-body .fine { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
-.menu-body #unit-toggle, .menu-body #sound-toggle { width: 100%; }
+.menu-body > button, .menu-body #unit-toggle { width: 100%; }
+.menu-body { max-height: calc(100vh - 72px); overflow-y: auto; }
+.picks { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.pick { padding: 0; border-radius: 50%; border: 2px solid transparent; background: none; aspect-ratio: 1; }
+.pick svg { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.pick[aria-pressed="true"] { border-color: var(--chalk); }
 .menu-body code { display: block; font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; color: var(--chalk);
   background: rgba(0,0,0,.28); padding: 6px 8px; border-radius: 6px; }
 .menu-body form { display: flex; gap: 8px; }
@@ -216,10 +220,18 @@ main { position: relative; display: flex; flex-direction: column; min-height: 0;
   white-space: nowrap; background: var(--card); color: var(--slate); box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .tag.fold { background: #4a5560; color: var(--chalk); }
 .tag.raise { background: var(--brass); }
+.bubble { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); z-index: 6; max-width: 190px; width: max-content; background: var(--card); color: var(--slate);
+  font-size: 13px; font-weight: 600; line-height: 1.25; padding: 6px 10px; border-radius: 12px; box-shadow: 0 6px 16px rgba(0,0,0,.45); animation: pop .22s ease-out backwards; pointer-events: none; }
+.seat:has(.bubble) { z-index: 7; }  /* a talking seat sits above its neighbours */
+.bubble::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top-color: var(--card); }
+.bubble.below { bottom: auto; top: calc(100% + 16px); }
+.bubble.below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--card); }
+.avatar .q { position: absolute; right: -6px; bottom: -4px; width: 18px; height: 18px; border-radius: 50%; background: var(--brass); color: var(--slate); font-size: 12px; font-weight: 800; display: grid; place-items: center; }
+.plate .avatar { width: 44px; height: 44px; }
 .seat.acting .plate { border-color: var(--brass); animation: glow 1.6s ease-in-out infinite; }
 @keyframes glow { 0%, 100% { box-shadow: 0 0 0 2px rgba(217,169,63,.35), 0 0 14px rgba(217,169,63,.25); } 50% { box-shadow: 0 0 0 3px rgba(217,169,63,.6), 0 0 26px rgba(217,169,63,.5); } }
-.seat.folded { opacity: .8; }
-.seat.folded .cards { opacity: .6; }
+.seat.folded .plate { opacity: .8; }  /* not the whole seat: its speech bubble stays fully opaque */
+.seat.folded .cards { opacity: .48; }
 .seat.folded .plate { background: #222a31; }
 .seat.winner .plate { border-color: var(--good); box-shadow: 0 0 0 2px rgba(76,175,122,.5), 0 0 22px rgba(76,175,122,.35); }
 
@@ -268,7 +280,7 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
 .verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
 .verdict .lead { font-size: 14px; color: var(--muted); width: 100%; }
 .verdict .tap { font-size: 12px; color: var(--muted); }
-@keyframes pop { 0% { transform: scale(.7); opacity: 0; } 70% { transform: scale(1.06); } }
+@keyframes pop { 0% { scale: .82; } 70% { scale: 1.05; } }  /* scale alone, so it never moves or fades what it animates */
 .verdict .pill { animation: pop .28s ease-out backwards; }
 button.pill { border: 0; cursor: pointer; font-family: inherit; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
 button.pill:hover { filter: brightness(1.08); }
@@ -310,6 +322,20 @@ button.pill:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,
 .explaining::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .25; } }
 
+.tipbox { display: flex; gap: 12px; align-items: center; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--card); color: var(--slate); font-size: 14px; position: relative; animation: pop .22s ease-out backwards; }
+.tipbox::before { content: ""; position: absolute; left: 22px; bottom: 100%; border: 7px solid transparent; border-bottom-color: var(--card); }
+.tipbox .ghost { color: var(--slate); border-color: rgba(28,35,41,.45); flex: none; }
+.claims + .tipbox, .claims li + .tipbox { margin-top: 8px; }
+.replay-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; background: rgba(0,0,0,.28); padding: 10px 14px; border-radius: 12px; }
+.replay-bar .where { font-weight: 700; margin-right: 8px; }
+.replay-bar .ghost:disabled { opacity: .4; cursor: not-allowed; }
+.ghost.replay { margin-top: 6px; }
+.ask-empty { display: grid; gap: 12px; }
+.ask-cards { display: grid; gap: 8px; }
+.ask-card { display: grid; gap: 2px; text-align: left; background: var(--slate); border: 1px solid #36424c; border-radius: 10px; padding: 10px 12px; color: var(--chalk); }
+.ask-card:hover { border-color: var(--brass); }
+.ask-card b { font-size: 15px; font-weight: 600; } .ask-card span { font-size: 13px; color: var(--muted); }
+.suggest b { font-weight: 400; }
 .session { display: grid; gap: 12px; }
 .session .lead { margin: 0; font-size: 14px; color: var(--muted); }
 .session .last-hand, .session .coach-msg, .session .why { margin: 0; }
@@ -428,7 +454,9 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
   .felt { inset: 8% 9%; border-width: 10px; }
   .seat { width: 102px; }
   .plate { display: block; }
-  .plate .avatar { position: absolute; top: -14px; left: -5px; width: 26px; height: 26px; border-width: 1.5px; font-size: 12px; }
+  .plate .avatar { position: absolute; top: -24px; left: -14px; width: 32px; height: 32px; border-width: 1.5px; font-size: 12px; }
+  .avatar .q { width: 15px; height: 15px; font-size: 10px; right: -5px; }
+  .bubble { max-width: 150px; font-size: 12px; }
   .seat.hero .cards { margin-bottom: -12px; }
   .seat.hero .cards .card { width: 40px; height: 56px; }
   .seat.hero .cards .card .corner { display: none; } .seat.hero .cards .card .r { display: block; font-size: 19px; } .seat.hero .cards .card .s { font-size: 15px; margin-top: 0; }
@@ -453,7 +481,7 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
   .tabpanel { overflow: visible; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card.deal, .card.flip, .seat.acting .plate, .explaining::before, .result-banner, .verdict .pill, .mini-seat, .avatar.thinking .ring circle { animation: none; }
+  .card.deal, .card.flip, .seat.acting .plate, .explaining::before, .result-banner, .verdict .pill, .mini-seat, .avatar.thinking .ring circle, .bubble, .tipbox { animation: none; }
   * { transition: none !important; }
 }
 </style>
@@ -539,7 +567,10 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
         <div><p class="label">Open another session</p>
           <form id="menu-restore"><input id="menu-restore-id" placeholder="Session ID" aria-label="Session ID to open"><button class="ghost" type="submit">Open</button></form></div>
         <div><button class="ghost" id="unit-toggle" type="button"></button><p class="fine">Display only. In $ it is a $1/$2 table: 1 BB = $2.</p></div>
+        <div><p class="label">Your avatar</p><div class="picks" id="hero-pick"></div></div>
         <button class="ghost" id="sound-toggle" type="button"></button>
+        <button class="ghost" id="talk-toggle" type="button"></button>
+        <button class="ghost" id="tips-again" type="button">Show tips again</button>
         <button class="ghost" id="new-table" type="button">New table</button>
       </div>
     </details>
@@ -655,24 +686,109 @@ async function api(path, body) {
   return data;
 }
 
-/* ---------- avatars ---------- */
-// One simple icon per playing style: a padlock, dice, a mask, a phone, scales. Never a person.
-const ICONS = {
-  tight: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
-  loose: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h.01M15 9h.01M9 15h.01M15 15h.01M12 12h.01"/>',
-  bluffer: '<path d="M3 8c3-2 6-2 9 0 3-2 6-2 9 0 0 6-3 9-6 9-1.5 0-2-1.5-3-1.5S10.5 17 9 17c-3 0-6-3-6-9z"/><path d="M7 11h3M14 11h3"/>',
-  station: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z"/>',
-  balanced: '<path d="M12 4v16M7 20h10M5 8h14M5 8l-2.5 6a3 3 0 0 0 5 0zM19 8l-2.5 6a3 3 0 0 0 5 0z"/>',
-  hero: '<path d="M12 4l2.4 5 5.6.8-4 3.9.9 5.5L12 16.6 7.1 19.2 8 13.7 4 9.8l5.600-.8z"/>',
+/* ---------- characters ---------- */
+// Original cartoon faces drawn here as SVG, one per playing style, each with four expressions:
+// neutral, thinking (its turn), happy (won the pot), annoyed (folded, or lost a big pot).
+const INK = "#2a1a11";
+const CAST = {
+  tight:    { bg: "#2f4858", skin: "#f0d2b0", shirt: "#e8ede9", hair: "#3a2a20", top: "M13 21c0-8 5-12 11-12s11 4 11 12c-2-4-5-6-8-6-4 0-8 1-14 6z", glasses: 1, tie: 1 },
+  loose:    { bg: "#7a3b4a", skin: "#e8b98f", shirt: "#d9a93f", hair: "#b5562b", back: "M11 35c-2-14 2-26 13-26s15 12 13 26c-3-2-4-6-4-12-4 0-9-2-11-5-2 3-4 5-7 5 0 6-1 10-4 12z", shades: 1 },
+  bluffer:  { bg: "#4a3a6a", skin: "#d9a878", shirt: "#a8402f", hair: "#1c1c1c", top: "M13 20c0-7 5-11 11-11 7 0 11 4 11 10-3-3-8-5-14-4-4 1-6 3-8 5z", smirk: 1 },
+  station:  { bg: "#3d5a45", skin: "#c98f62", shirt: "#5a3a27", hair: "#d9a93f", top: "M12 20c0-8 5-12 12-12s12 4 12 12z", band: 1, mug: 1 },
+  balanced: { bg: "#44525d", skin: "#f0d2b0", shirt: "#1f4a3a", hair: "#c9ced1", top: "M13 20c0-7 5-11 11-11s11 4 11 11c-2-3-4-4-6-4H19c-2 0-4 1-6 4z", calm: 1 },
+  // six for the player to pick from
+  h1: { bg: "#d9a93f", skin: "#f0d2b0", shirt: "#1c2329", hair: "#3a2a20", top: "M13 20c0-7 5-11 11-11s11 4 11 11c-3-3-6-5-11-5s-8 2-11 5z" },
+  h2: { bg: "#d9a93f", skin: "#c98f62", shirt: "#1f4a3a", hair: "#1c1c1c", back: "M12 33c-2-13 2-24 12-24s14 11 12 24c-2-2-3-6-3-11-4 0-7-2-9-5-2 3-5 5-9 5 0 5-1 9-3 11z" },
+  h3: { bg: "#d9a93f", skin: "#8a5a3c", shirt: "#e8ede9", hair: "#1c1c1c", top: "M13 19c0-6 5-10 11-10s11 4 11 10c-2-2-3-3-5-3H18c-2 0-3 1-5 3z" },
+  h4: { bg: "#d9a93f", skin: "#e8b98f", shirt: "#7a3b4a", hair: "#b5562b", top: "M12 21c0-8 5-12 12-12s12 4 12 12c-1-3-3-5-5-6-3 2-9 3-14 2-2 1-4 2-5 4z" },
+  h5: { bg: "#d9a93f", skin: "#d9a878", shirt: "#2f4858", hair: "#c9ced1", top: "M13 20c0-7 5-11 11-11s11 4 11 11c-2-3-4-4-6-4H19c-2 0-4 1-6 4z", glasses: 1 },
+  h6: { bg: "#d9a93f", skin: "#f0d2b0", shirt: "#4a3a6a", hair: "#5a3a27", top: "M12 20c0-8 5-12 12-12s12 4 12 12z", band: 1 },
 };
-function avatar(key, label) {
-  const a = el("span", "avatar " + (ICONS[key] ? key : "mystery"));
-  a.innerHTML = (ICONS[key] ? `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[key]}</svg>` : "")
+function face(key, mood = "neutral") {
+  const c = CAST[key], line = (d, w = 1.4) => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  let s = `<circle cx="24" cy="24" r="24" fill="${c.bg}"/>`;
+  if (c.back) s += `<path d="${c.back}" fill="${c.hair}"/>`;
+  s += `<path d="M8 48c0-9 7-14 16-14s16 5 16 14z" fill="${c.shirt}"/><rect x="21" y="30" width="6" height="6" fill="${c.skin}"/><circle cx="24" cy="22" r="11" fill="${c.skin}"/>`;
+  if (c.tie) s += `<path d="M24 38l-4-2.500v5zM24 38l4-2.500v5z" fill="${INK}"/>`;
+  if (c.top) s += `<path d="${c.top}" fill="${c.hair}"/>`;
+  if (c.back) s += `<path d="M14 19c2-6 6-8 10-8s8 2 10 8c-3-3-6-4-10-4s-7 1-10 4z" fill="${c.hair}"/>`;
+  if (c.band) s += `<rect x="12" y="17.500" width="24" height="3" rx="1.500" fill="${INK}" opacity=".45"/>`;
+  // brows
+  s += { neutral: c.smirk ? line("M17 18.500h5M26 17l5-1") : "", thinking: line("M17 18.500h5M26 16.500l5-1.200"),
+         happy: line("M17 17.500q2.500-1.200 5 0M26 17.500q2.500-1.200 5 0"), annoyed: line("M17 16.800l5 1.800M31 16.800l-5 1.800") }[mood];
+  // eyes
+  if (c.shades) s += `<rect x="15" y="19.500" width="8" height="5.500" rx="2.500" fill="${INK}"/><rect x="25" y="19.500" width="8" height="5.500" rx="2.500" fill="${INK}"/>` + line("M23 21.500h2");
+  else {
+    const dot = (x, y) => `<circle cx="${x}" cy="${y}" r="1.500" fill="${INK}"/>`;
+    s += { neutral: c.calm ? line("M17.500 22q2 1.500 4 0M26.500 22q2 1.500 4 0") : dot(19.500, 22.300) + dot(28.500, 22.300),
+           thinking: dot(20.500, 21.300) + dot(29.500, 21.300), happy: line("M17.500 23q2-2.600 4 0M26.500 23q2-2.600 4 0"),
+           annoyed: line("M17.500 22.500h4M26.500 22.500h4") }[mood];
+    if (c.glasses) s += `<circle cx="19.500" cy="22.300" r="4.200" fill="none" stroke="${INK}" stroke-width="1.200"/><circle cx="28.500" cy="22.300" r="4.200" fill="none" stroke="${INK}" stroke-width="1.200"/>` + line("M23.700 22h.600", 1.200);
+  }
+  // mouth
+  s += { neutral: line(c.smirk ? "M20.500 28q4 1.600 7-1.600" : c.calm ? "M20.500 28q3.500 1.600 7 0" : "M21 28.300h6"), thinking: line("M22.500 28.600h4"),
+         happy: `<path d="M19.500 27q4.500 5 9 0z" fill="#fff" stroke="${INK}" stroke-width="1.200" stroke-linejoin="round"/>`, annoyed: line("M20.500 29.600q3.500-2.600 7 0") }[mood];
+  if (c.mug) s += `<rect x="33" y="33" width="9" height="10" rx="1.500" fill="#fbfaf6" stroke="${INK}" stroke-width="1"/><path d="M42 35.500h1.500a2 2 0 0 1 0 5H42" fill="none" stroke="${INK}" stroke-width="1"/><path d="M35.500 31q-1-1.500 0-3M39 31q-1-1.500 0-3" fill="none" stroke="#fbfaf6" stroke-width="1" stroke-linecap="round" opacity=".8"/>`;
+  return `<svg class="face" viewBox="0 0 48 48" aria-hidden="true">${s.replace(/(\d)\.(\d)00\b/g, "$1.$2")}</svg>`;
+}
+let heroFace = CAST[localStorage.getItem("dmi_hero")] ? localStorage.getItem("dmi_hero") : "h1";
+// An avatar: a character, or at a mystery table a plain silhouette with the seat number.
+function avatar(key, label, mood) {
+  if (key === "hero") key = heroFace;
+  const a = el("span", "avatar" + (CAST[key] ? "" : " mystery"));
+  a.innerHTML = (CAST[key] ? face(key, mood)
+    : `<svg class="face" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#2c3740"/><path d="M8 48c0-9 7-14 16-14s16 5 16 14z" fill="#55636e"/><circle cx="24" cy="22" r="11" fill="#55636e"/><text x="24" y="27" text-anchor="middle" font-size="13" font-weight="800" fill="#e8ede9">${label || ""}</text></svg>`)
     + '<svg class="ring" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19"/></svg>';
-  if (!ICONS[key]) a.prepend(label);
   return a;
 }
-const seatAvatar = (s) => (s.seat === 0 ? avatar("hero") : avatar((STYLES.find((x) => x.label === s.style) || {}).key, String(s.seat + 1)));
+const styleKey = (s) => (STYLES.find((x) => x.label === s.style) || {}).key || "mystery";
+function moodOf(s) {
+  if (thinking === s.seat || (s.seat === 0 && view.actor === 0 && !view.result && !replay)) return "thinking";
+  if (view.result) {
+    if (view.result.winners.includes(s.seat)) return "happy";
+    if ((view.result.payoffs[s.seat] || 0) <= -20 * view.big_blind) return "annoyed";
+  }
+  return s.folded ? "annoyed" : "neutral";
+}
+function seatAvatar(s) {
+  const a = s.seat === 0 ? avatar("hero", "", moodOf(s)) : avatar(styleKey(s), String(s.seat + 1), moodOf(s));
+  if (!s.style && s.seat !== 0 && reads[s.seat]) a.append(el("span", "q", "?"));  // the Scout has a guess about this one
+  return a;
+}
+
+/* ---------- table talk ---------- */
+// Short lines the bots say, picked here in code from a fixed list. No model is involved.
+// At a mystery table every bot uses the same plain lines, so the talk gives nothing away.
+const LINES = {
+  tight:    { raise: ["I only bet the good ones.", "Rare for me. Take note."], call: ["Fine. I'll look.", "The price is fair."], fold: ["Not worth the risk.", "I can wait."],
+              win: ["Patience pays.", "As planned."], lose: ["Noted for next time.", "Hm. Unlucky."], beat: ["That river was rude.", "I did everything right."] },
+  loose:    { raise: ["Why not make it fun?", "Let's splash around."], call: ["I'm in, obviously.", "Any two will do."], fold: ["Ugh, fine. Next one.", "Even I can't play that."],
+              win: ["See? Any two!", "Told you it was fun."], lose: ["Easy come, easy go.", "Worth it for the story."], beat: ["Ouch. Run it again?", "That one stings."] },
+  bluffer:  { raise: ["Do you feel lucky?", "I've got it this time. Maybe."], call: ["I'll float along.", "Let's see where this goes."], fold: ["You win this round.", "I'll get you next hand."],
+              win: ["Never doubt me.", "Was I bluffing? Who knows."], lose: ["You weren't supposed to call.", "Good read. Annoying."], beat: ["I actually had it!", "The one time I'm honest."] },
+  station:  { raise: ["Oh! I'm raising? Okay.", "Feels like a raise."], call: ["I call.", "Gotta see it.", "Call. Refill, anyone?"], fold: ["First fold today.", "My coffee's cold anyway."],
+              win: ["Calling works!", "Knew you had nothing."], lose: ["I had to see it.", "Worth a look."], beat: ["But I had a real hand!", "That's not fair."] },
+  balanced: { raise: ["A standard raise.", "Betting for value. Or not."], call: ["The price is right.", "I'll continue."], fold: ["Easy fold.", "Not this time."],
+              win: ["Nice and steady.", "Good hand."], lose: ["Well played.", "It happens."], beat: ["That's poker.", "Variance."] },
+  mystery:  { raise: ["Raise.", "Let's make it more."], call: ["Call.", "I'll see it."], fold: ["I'm out."], win: ["I'll take that."], lose: ["Nice hand."], beat: ["Tough one."] },
+};
+let chatter = localStorage.getItem("dmi_talk") !== "off", talk = null, quietMoves = 9;
+function say(seat, kind, always) {
+  quietMoves++;
+  if (!chatter || replay || (!always && (quietMoves < 4 || Math.random() < 0.45))) return;  // at most one bubble every few moves
+  const s = view.seats.find((x) => x.seat === seat), bank = (LINES[styleKey(s)] || LINES.mystery)[kind];
+  if (!s || !bank) return;
+  quietMoves = 0; talk = { seat, text: bank[Math.floor(Math.random() * bank.length)], until: Date.now() + 2600 };
+  setTimeout(() => { if (talk && Date.now() >= talk.until) { talk = null; document.querySelectorAll(".bubble").forEach((b) => b.remove()); } }, 2700);
+}
+const STRONG = ["two pair", "three of a kind", "a straight", "a flush", "a full house", "four of a kind", "a straight flush", "a royal flush"];
+function sayAtEnd(result) {  // one bot reacts to how the hand ended
+  const bots = view.seats.filter((s) => s.seat !== 0), winner = bots.find((s) => result.winners.includes(s.seat));
+  const beaten = bots.find((s) => result.showdown && result.shown[s.seat] && !result.winners.includes(s.seat));
+  if (beaten && STRONG.includes((result.made || {})[beaten.seat])) say(beaten.seat, "beat", true);
+  else if (winner) say(winner.seat, "win", Math.random() < 0.6);
+  else if (beaten) say(beaten.seat, "lose", Math.random() < 0.6);
+}
 
 /* ---------- setup ---------- */
 let seatCount = 1;
@@ -680,6 +796,7 @@ function renderOpponents() {
   const box = $("opponents"), hidden = $("mystery").checked;
   const prev = [...box.querySelectorAll("select")].map((s) => s.value);
   box.replaceChildren();
+  const names = [];  // a second bot of the same style gets its seat number, as at the real table ("Bluffing Bo 3")
   for (let i = 0; i < seatCount; i++) {
     const card = el("div", "opp-card"), sel = document.createElement("select");
     sel.setAttribute("aria-label", `Seat ${i + 2} style`);
@@ -687,7 +804,8 @@ function renderOpponents() {
     sel.value = prev[i] || STYLES[(i + 4) % STYLES.length].key;
     sel.onchange = renderOpponents;
     const st = STYLES.find((s) => s.key === sel.value);
-    card.append(hidden ? avatar(null, "?") : avatar(st.key), el("span", "who", hidden ? `Seat ${i + 2}` : st.name), sel,
+    names[i] = st.name + ([...box.querySelectorAll("select")].some((x) => x.value === sel.value) ? ` ${i + 2}` : "");
+    card.append(hidden ? avatar(null, "?") : avatar(st.key, "", "neutral"), el("span", "who", hidden ? `Seat ${i + 2}` : names[i]), sel,
       el("div", "opp-blurb", hidden ? `Plays ${st.label.toLowerCase()}, but the table won't say so.` : st.blurb));
     box.append(card);
   }
@@ -698,8 +816,8 @@ function renderOpponents() {
   [null, ...picks].forEach((st, i) => {
     const p = seatSpot(i, seatCount + 1, 40, 37), seat = el("div", "mini-seat");
     seat.style.left = p.x + "%"; seat.style.top = p.y + "%";
-    if (!st) seat.append(avatar("hero"), el("span", "who", "You"));
-    else seat.append(hidden ? avatar(null, String(i + 1)) : avatar(st.key), el("span", "who", hidden ? `Seat ${i + 1}` : st.name), el("span", "style", hidden ? "Style hidden" : st.label));
+    if (!st) seat.append(avatar("hero", "", "happy"), el("span", "who", "You"));
+    else seat.append(hidden ? avatar(null, String(i + 1)) : avatar(st.key, "", "neutral"), el("span", "who", hidden ? `Seat ${i + 1}` : names[i - 1]), el("span", "style", hidden ? "Style hidden" : st.label));
     mini.append(seat);
   });
 }
@@ -713,10 +831,10 @@ async function startGame(data) {
   localStorage.setItem("dmi_player", data.player_id);  // lets the coach remember this browser's earlier sessions
   $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
   $("sid").textContent = sid; $("menu").open = false;
-  $("bbtip").classList.toggle("hidden", !!localStorage.getItem("dmi_bb_tip"));  // shown until dismissed once
+  showBBTip();
   setModeButtons(); $("log").replaceChildren(); $("answers").replaceChildren();
   said = {}; explained = data.explained || {}; waiting = new Set(); whySlots = {}; handBox = null; faceUp = new Set(); dealtHand = 0;
-  shownAmt = {}; lastLine = ""; thinking = null;
+  shownAmt = {}; lastLine = ""; thinking = null; talk = null; replay = null;
   if (data.log_missing) $("log").append(el("p", "coach-msg quiet", `Hand history isn't available for sessions saved before ${data.log_since}.`));
   (data.log || []).forEach(replayHand);  // a restored session brings its hand log back
   suggestions(); render(); coachIdle();
@@ -766,6 +884,17 @@ setUnitButton();
 function setSoundButton() { $("sound-toggle").textContent = sound ? "Sound effects: on" : "Sound effects: off"; $("sound-toggle").setAttribute("aria-pressed", sound); }
 $("sound-toggle").onclick = () => { sound = !sound; localStorage.setItem("dmi_sound", sound ? "on" : "off"); setSoundButton(); blip("chip"); };
 setSoundButton();
+function setTalkButton() { $("talk-toggle").textContent = chatter ? "Table talk: on" : "Table talk: off"; $("talk-toggle").setAttribute("aria-pressed", chatter); }
+$("talk-toggle").onclick = () => { chatter = !chatter; localStorage.setItem("dmi_talk", chatter ? "on" : "off"); setTalkButton(); if (!chatter) { talk = null; if (view) render(); } };
+setTalkButton();
+function heroPicker() {
+  $("hero-pick").replaceChildren(...["h1", "h2", "h3", "h4", "h5", "h6"].map((k, i) => {
+    const b = el("button", "pick"); b.type = "button"; b.innerHTML = face(k, "happy"); b.setAttribute("aria-label", `Avatar ${i + 1}`); b.setAttribute("aria-pressed", k === heroFace);
+    b.onclick = () => { heroFace = k; localStorage.setItem("dmi_hero", k); heroPicker(); if (view) render(); if (STYLES.length) renderOpponents(); };
+    return b; }));
+}
+heroPicker();
+$("tips-again").onclick = () => { localStorage.removeItem("dmi_tip"); localStorage.removeItem("dmi_bb_tip"); $("menu").open = false; placeTip(); toast("Tips will show again on the Coach tab."); };
 $("bbtip").querySelector("button").onclick = () => { localStorage.setItem("dmi_bb_tip", "1"); $("bbtip").classList.add("hidden"); };
 $("new-table").onclick = () => { $("menu").open = false; $("game").classList.add("hidden"); $("setup").classList.remove("hidden"); };
 document.addEventListener("click", (e) => { if ($("menu").open && !$("menu").contains(e.target)) $("menu").open = false; });
@@ -879,7 +1008,7 @@ function render() {
     const stack = el("span", "stack"); countTo(stack, "s" + s.seat, s.stack, (c) => u(bb(c))); under.append(el("i", "chip"), stack);
     if (s.position) (upright ? under : top).append(el("span", "pos", s.position));  // a phone plate is narrow: the name gets its own line
     const read = reads[s.seat];
-    if (s.style) under.append(el("span", "style", s.style));
+    if (s.style) { const st = el("span", "style", s.style === "Calling Station" ? "Station" : s.style); st.title = s.style; under.append(st); }
     const face = seatAvatar(s), info = el("div", "info");
     if (thinking === s.seat) { face.classList.add("thinking"); face.style.setProperty("--think", THINK_MS + "ms"); }
     info.append(top, under); plate.append(face, info);
@@ -891,7 +1020,9 @@ function render() {
     if (view.hand > 0 && s.seat === view.button) { const d = el("span", "dealer", "D"); d.setAttribute("aria-label", "Dealer button"); plate.append(d); }
     const last = said[s.seat];
     if (last) plate.append(el("span", "tag " + last.kind, last.verb + (last.amount ? " " + (unit === "$" ? dollars(last.amount / view.big_blind) : bbNum(last.amount)) : "") + (last.all_in ? " · all in" : "")));
-    seat.append(plate); wrap.append(seat);
+    seat.append(plate);
+    if (talk && talk.seat === s.seat && Date.now() < talk.until) seat.append(el("span", "bubble" + (p.y < 30 ? " below" : ""), talk.text));
+    wrap.append(seat);
     if (s.bet > 0) {
       // On a phone the cards fill the middle, so a side seat's bet sits just under its plate.
       const b = !upright ? seatSpot(i, n, 27, 22)
@@ -900,6 +1031,18 @@ function render() {
       bet.append(chipStack(s.bet), u(bb(s.bet))); wrap.append(bet);
     }
   });
+  // Nothing may hang outside the table area, at any width: nudge a seat or a speech bubble back in.
+  const area = wrap.parentElement.getBoundingClientRect();
+  const keepIn = (e, pad) => {
+    e.style.animation = "none";  // measure at full size, not part-way through the pop
+    const r = e.getBoundingClientRect();
+    e.style.animation = "";
+    const dx = r.left < area.left + pad ? area.left + pad - r.left : r.right > area.right - pad ? area.right - pad - r.right : 0;
+    const dy = r.top < area.top + pad ? area.top + pad - r.top : r.bottom > area.bottom - pad ? area.bottom - pad - r.bottom : 0;
+    if (dx || dy) e.style.translate = `${dx}px ${dy}px`;
+  };
+  wrap.querySelectorAll(".seat").forEach((e) => keepIn(e, 4));
+  wrap.querySelectorAll(".bubble").forEach((e) => keepIn(e, 14));  // room for the pop
   if (view.hand) dealtHand = view.hand;
   const board = $("board"); board.replaceChildren();
   view.board.forEach((c, i) => { const card = cardEl(c, i >= lastBoard ? "deal" : ""); card.style.animationDelay = Math.max(0, i - lastBoard) * 90 + "ms"; board.append(card); });
@@ -928,6 +1071,7 @@ function slide(from, to, chips = 400) {
 
 function renderActions() {
   const box = $("actions"); box.replaceChildren();
+  if (replay) return replayBar(box);
   if (busy) return;
   const lg = view.legal;
   if (!lg) {
@@ -974,6 +1118,11 @@ function renderActions() {
 // F folds, C checks or calls, R moves to the size slider, Enter confirms the size (or deals the next hand).
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]") || $("game").classList.contains("hidden")) return;
+  if (replay) {
+    if (e.key === "ArrowRight") { e.preventDefault(); replayStep(1); } else if (e.key === "ArrowLeft") { e.preventDefault(); replayStep(-1); }
+    else if (e.key === "Escape") stopReplay();
+    return;
+  }
   const press = (sel) => { const b = document.querySelector(sel); if (b && !b.disabled) { e.preventDefault(); b.click(); } };
   const key = e.key.toLowerCase(), slider = document.querySelector(".raise-box input[type=range]");
   if (key === "f") press(".act.fold");
@@ -1042,12 +1191,14 @@ function fillWhy(n) {
 }
 function closeHand(result, names) {
   if (!handBox || !result) return;
-  const mine = result.payoffs[0] || 0;
+  const mine = result.payoffs[0] || 0, number = handBox.number;
   line("result", resultText(result, names) + ".");
   lastLine = `Hand ${handBox.number}: ${resultText(result, names)}.`;
   if (result.showdown) Object.entries(result.shown).forEach(([s, cards]) => +s !== 0 && line("", `${names[s]} showed `, glyphs(cards)));
   setText(handBox.res, signedBB(mine / (view ? view.big_blind : 100)));
   handBox.res.className = "res " + (mine > 0 ? "up" : mine < 0 ? "down" : "flat");
+  const again = el("button", "ghost small replay", "▶ Replay"); again.type = "button"; again.onclick = () => startReplay(number);
+  again.title = "Step through this hand on the table"; handBox.lines.append(again);
   if (mine > 0) handBox.lines.querySelectorAll("p[data-avg]").forEach((p) =>   // graded as worse, and it still won
     p.append(el("span", "", result.showdown ? ", even though you won this hand." : ", even though this time everyone folded.")));
 }
@@ -1172,7 +1323,7 @@ function showBest(best, key) {
   const box = [top, el("p", "means", best.headline), evBars(best.moves)];
   if (best.note) box.push(memoryBanner(best.note));
   box.push(el("p", "explaining", "The coach is explaining why…"));
-  $("coach").replaceChildren(...box); coachSpoke();
+  $("coach").replaceChildren(...box); coachSpoke(); placeTip();
 }
 function showGrade(g, moves, key) {
   shownKey = key;
@@ -1237,7 +1388,7 @@ async function showCoach(pending) {
   const slot = $("coach").querySelector(".explaining");
   if (err) return slot ? slot.replaceWith(el("p", "coach-msg quiet", err.message)) : coachNote(err.message);
   if (slot) slot.replaceWith(claimsBlock(c)); else $("coach").replaceChildren(coachCard(c));
-  coachSpoke();
+  coachSpoke(); placeTip();
 }
 function myTurn(data, hint) { showBest(data.best, `hint:${data.n}`); showCoach(hint); }
 
@@ -1247,6 +1398,7 @@ async function ask(question) {
   if (btn.disabled || !question.trim()) return;
   btn.disabled = true; showTab("ask");
   const box = $("answers"), slot = el("div");
+  box.querySelector(".ask-empty")?.remove(); $("suggest").classList.remove("hidden");
   box.append(el("p", "asked", question), slot);
   slot.append(el("p", "explaining", "The coach is looking it up…"));
   box.scrollTop = 1e9;
@@ -1255,11 +1407,121 @@ async function ask(question) {
   btn.disabled = false; box.scrollTop = 1e9;
 }
 $("ask-form").onsubmit = (e) => { e.preventDefault(); const q = $("ask-input").value; $("ask-input").value = ""; ask(q); };
-// The second suggestion names a bot that is really at this table (a seat number at a mystery table).
+// Before the first question the Ask tab shows what can be asked, with a bot that is really at this table.
 function suggestions() {
-  const someone = view.seats.find((s) => s.seat !== 0);
-  const list = ["How have I played pocket pairs this session?", `What cards does ${someone ? someone.name : "the other player"} have?`];
-  $("suggest").replaceChildren(...list.map((q) => { const b = el("button", "", q); b.type = "button"; b.onclick = () => ask(q); return b; }));
+  const someone = (view.seats.find((s) => s.seat !== 0) || { name: "the other player" }).name;
+  const list = [["How have I played pocket pairs this session?", "Your hands, grouped"], ["Which street costs me the most?", "Where the mistakes are"],
+    ["What is my biggest leak so far?", "Your habits"], ["How much have I won or lost?", "The running total"],
+    [`What cards does ${someone} have?`, "Try it: the guard refuses this one"]];
+  const button = ([q, about], cls) => { const b = el("button", cls); b.type = "button"; b.append(el("b", "", q)); if (cls) b.append(el("span", "", about)); b.onclick = () => ask(q); return b; };
+  $("suggest").replaceChildren(...[list[0], list[4]].map((x) => button(x, "")));
+  if ($("answers").children.length) return;
+  const empty = el("div", "ask-empty"), cards = el("div", "ask-cards");
+  cards.append(...list.map((x) => button(x, "ask-card")));
+  empty.append(el("p", "coach-msg", "Ask about this session: your hands, your moves, and what the bots have shown. The coach answers from the session's tables. It can't see hidden cards and won't answer questions that aren't about this table."), cards);
+  $("answers").append(empty); $("suggest").classList.add("hidden");
+}
+
+/* ---------- first-visit tips ---------- */
+// Three pointers, one at a time, the first time someone plays: the best move, the bars, and a source chip.
+const TIPS = [
+  [".verdict", "This is the best move, worked out by code. Tap it to load it into the action bar. It won't make the move for you."],
+  [".bars", "Each bar is what a legal move gains on average, compared with folding. The gap between bars is what a mistake costs."],
+  [".claims li", "Every number the coach uses names the table and column it came from. A guard in code checks each one before you see it."],
+];
+// One tip at a time: the "BB = big blind" note waits until the three pointers are done.
+function showBBTip() { $("bbtip").classList.toggle("hidden", !!localStorage.getItem("dmi_bb_tip") || +(localStorage.getItem("dmi_tip") || 0) < TIPS.length); }
+function placeTip() {
+  document.querySelectorAll(".tipbox").forEach((t) => t.remove());
+  const step = +(localStorage.getItem("dmi_tip") || 0);
+  showBBTip();
+  if (step >= TIPS.length || replay) return;
+  const target = $("coach").querySelector(TIPS[step][0]);
+  if (!target) return;
+  const box = el("div", "tipbox"), ok = el("button", "ghost small", step === TIPS.length - 1 ? "Done" : "Got it"); ok.type = "button";
+  ok.onclick = () => { localStorage.setItem("dmi_tip", step + 1); placeTip(); };
+  box.setAttribute("role", "note"); box.append(el("span", "", `Tip ${step + 1} of ${TIPS.length}. ${TIPS[step][1]}`), ok);
+  target.after(box);
+}
+
+/* ---------- hand replay ---------- */
+// Steps through a finished hand on the table, from what the hand log saved for each move.
+let replay = null;
+function replayFrames(h) {
+  const folded = new Set(), out = [];
+  const frame = (chips, board) => ({ hand: h.hand, street: "replay", board, pot: chips.pot, button: h.button, actor: null, legal: null, result: null, big_blind: view.big_blind,
+    seats: h.seats.map((s, i) => ({ seat: i, name: s.name, style: s.style, position: s.position, stack: chips.stacks[i], bet: chips.bets[i], folded: folded.has(i), cards: i === 0 ? h.cards : null })) });
+  out.push({ view: frame(h.start, []), text: "The deal", tags: {} });
+  let tags = {};
+  h.steps.forEach((st) => {
+    const ev = st.event;
+    if (ev.action === "fold") folded.add(ev.seat);
+    if (ev.action === "board") tags = {};
+    else if (ev.seat != null && ["fold", "check", "call", "bet", "raise"].includes(ev.action)) tags = { ...tags, [ev.seat]: { kind: ev.action === "bet" ? "raise" : ev.action, all_in: ev.all_in,
+      verb: { fold: "Fold", check: "Check", call: "Call", bet: "Bet", raise: "Raise" }[ev.action], amount: ev.action === "bet" || ev.action === "raise" ? ev.amount : 0 } };
+    const v = frame(st, st.board);
+    if (ev.action === "end") { v.result = h.result; v.street = "over"; v.seats.forEach((s) => { if (h.result.shown[s.seat]) s.cards = h.result.shown[s.seat]; }); }
+    out.push({ view: v, n: st.n, graded: st.graded, moves: st.moves, tags,
+      text: ev.action === "board" ? STREET_LABEL[ev.street] : ev.action === "end" ? resultText(h.result, h.names) : ev.action === "deal" ? "The deal" : moveText(ev) });
+  });
+  if (!out.at(-1).view.result) {  // the log stops at the last move: add how the hand ended
+    const end = { stacks: h.start.stacks.map((x, i) => x + h.start.bets[i] + (h.result.payoffs[i] || 0)), bets: h.seats.map(() => 0), pot: 0 };
+    const v = frame(end, h.result.board && h.result.board.length ? h.result.board : out.at(-1).view.board);
+    v.result = h.result; v.street = "over"; v.seats.forEach((s) => { if (h.result.shown[s.seat]) s.cards = h.result.shown[s.seat]; });
+    out.push({ view: v, tags: {}, text: resultText(h.result, h.names) });
+  }
+  return out;
+}
+async function startReplay(number) {
+  if (busy) return toast("Finish this move first.");
+  if (replay) stopReplay();
+  let h;
+  try { h = (await api(`/api/table/${sid}`)).log.find((x) => x.hand === number); } catch (err) { return toast(err.message); }
+  if (!h || !h.start || !h.result) return toast("This hand was saved before replay existed.");
+  replay = { number, frames: replayFrames(h), i: 0, timer: null, live: { view, said, shownKey, coach: [...$("coach").childNodes], amounts: shownAmt } };
+  shownAmt = {}; talk = null; showTab("coach"); showFrame();
+  if (innerWidth <= 900) $("table-wrap").scrollIntoView({ block: "start", behavior: CALM ? "auto" : "smooth" });
+}
+function showFrame() {
+  const f = replay.frames[replay.i];
+  view = f.view; said = f.tags; shownKey = null; render();
+  const box = [el("p", "lead", `Replaying hand ${replay.number} · step ${replay.i + 1} of ${replay.frames.length}`), el("p", "last-hand", f.text + (f.text.endsWith(".") ? "" : "."))];
+  if (f.n != null) {  // one of the player's own decisions: show what the coach said about it
+    if (f.moves) box.push(evBars(f.moves));
+    if (f.graded) box.push(el("p", "cost", f.graded.bb_lost > 0.1 ? `${f.graded.bb_lost} BB worse on average than the best move (${f.graded.best_move}).` : "This was the best move."));
+    [["hint", "The coach's hint before this move"], ["review", "The coach's review of this move"]].forEach(([kind, title]) => {
+      const c = explained[`${kind}:${f.n}`]; if (c) box.push(el("p", "sub", title), coachCard(c)); });
+  } else box.push(el("p", "coach-msg quiet", "The coach's hint or review shows at each of your own moves."));
+  const wrap = el("div", "session"); wrap.append(...box); $("coach").replaceChildren(wrap);
+}
+function replayStep(d) {
+  if (!replay) return;
+  const next = replay.i + d;
+  if (next < 0 || next >= replay.frames.length) return playReplay(false);
+  replay.i = next; showFrame();
+  if (next === replay.frames.length - 1) playReplay(false);
+}
+function playReplay(on) {
+  clearInterval(replay.timer); replay.timer = null;
+  if (on) { if (replay.i === replay.frames.length - 1) replay.i = -1; replay.timer = setInterval(() => replayStep(1), CALM ? 1400 : 1100); replayStep(1); }
+  else renderActions();
+}
+function stopReplay() {
+  if (!replay) return;
+  clearInterval(replay.timer);
+  const live = replay.live; replay = null;
+  view = live.view; said = live.said; shownKey = live.shownKey; shownAmt = {};
+  $("coach").replaceChildren(...live.coach); render();
+}
+function replayBar(box) {
+  const bar = el("div", "replay-bar"), b = (label, title, fn, off) => { const x = el("button", "ghost", label); x.type = "button"; x.title = title; x.setAttribute("aria-label", title); x.disabled = !!off; x.onclick = fn; return x; };
+  const last = replay.frames.length - 1;
+  bar.append(el("span", "where", `Hand ${replay.number} · ${replay.i + 1} / ${replay.frames.length}`),
+    b("◀", "Previous step (left arrow)", () => { playReplay(false); replayStep(-1); }, replay.i === 0),
+    b(replay.timer ? "❚❚ Pause" : "▶ Play", replay.timer ? "Pause" : "Play", () => playReplay(!replay.timer)),
+    b("▶", "Next step (right arrow)", () => { playReplay(false); replayStep(1); }, replay.i === last),
+    b("Back to the game", "Stop the replay (Esc)", stopReplay));
+  box.append(bar);
 }
 
 /* ---------- play ---------- */
@@ -1279,6 +1541,8 @@ async function playSteps(steps, first = {}) {
         amount: ev.action === "bet" || ev.action === "raise" ? ev.amount : 0 };
     }
     view = st.view; logStep(ev, view.board, i === 0 ? first : {});
+    if (botMove) say(ev.seat, ev.action === "bet" ? "raise" : ev.action);
+    if (handOver) sayAtEnd(view.result);
     render();
     const pot = middle($("pot").getBoundingClientRect());
     await slide(bets, [pot]);
@@ -1288,7 +1552,7 @@ async function playSteps(steps, first = {}) {
 }
 
 async function deal() {
-  if (busy) return; busy = true; render();
+  if (busy || replay) return; busy = true; render();
   try {
     coachIdle();
     const data = await api(`/api/table/${sid}/deal`, {}); setReads(data);
@@ -1305,7 +1569,7 @@ async function deal() {
 }
 
 async function act(action, amount) {
-  if (busy) return; busy = true; render();
+  if (busy || replay) return; busy = true; render();
   const n = turnN;  // the number of the decision being made now
   try {
     const data = await api(`/api/table/${sid}/act`, { action, amount }); setReads(data);
@@ -1417,7 +1681,7 @@ async function openStats() {
   const tiles = el("div", "tiles");
   tiles.append(tile("Hands played", d.hands), tile("Result", signed(d.result_bb) + " BB", "chips won or lost"),
     tile("Best move found", d.decisions ? Math.round(100 * d.best_moves / d.decisions) + "%" : "–", `${d.best_moves} of ${d.decisions} decisions`),
-    tile("Behind the best moves", num(d.bb_lost) + " BB", "on average, added up over every move"));
+    tile("Lost to mistakes (on average)", num(d.bb_lost) + " BB", "compared with the best move, added up over every move"));
   tiles.children[1].classList.add(d.result_bb > 0 ? "up" : d.result_bb < 0 ? "down" : "flat");
   body.replaceChildren(tiles);
   if (!d.hands) return body.append(el("p", "empty", "Play a hand and your numbers will show up here."));
@@ -1472,6 +1736,7 @@ $("stats").addEventListener("close", () => tip());
   renderOpponents();
   const saved = localStorage.getItem("dmi_session");
   if (saved) $("restore-id").value = saved;
+  if (innerWidth <= 900) $("restore-id").placeholder = "Session ID";
 })();
 </script>
 </body>
