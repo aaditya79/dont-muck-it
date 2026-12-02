@@ -79,6 +79,7 @@ class Session:
     saves: set = field(default_factory=set)                       # saves still being written
     unsaved: tuple | None = None                                  # the newest save waiting to be written
     reads: dict = field(default_factory=dict)                     # mystery tables: the Scout's read per seat
+    log_missing: bool = False                                     # restored from a save that predates the hand log
     scouting: asyncio.Task | None = None                          # a Scout run in progress
     filmed: int = 0                                               # last hand a film study has covered
     filming: asyncio.Task | None = None                           # a film study in progress
@@ -105,6 +106,9 @@ class Question(BaseModel):
     question: str = Field(max_length=2000)
 
 
+LOG_SINCE = "December 2, 2026"  # sessions saved before this version went live have no hand log
+
+
 class Mode(BaseModel):
     mode: str = Field(pattern="^(hint|review)$")
 
@@ -120,6 +124,7 @@ def _session(sid: str) -> Session:
                 memory=_memory(doc["player"], sid),
                 reads={int(seat): r for seat, r in doc.get("reads", {}).items()},
                 log=doc.get("log", []), explained=doc.get("explained", {}),
+                log_missing="log" not in doc and bool(doc["table"]["hands"]),
                 filmed=doc.get("filmed", 0), inbox=len(_inbox(doc["player"])))
     if not s:
         raise HTTPException(404, "No session found with that ID.")
@@ -146,7 +151,8 @@ def _save(s: Session) -> None:
     session = {"session_id": s.sid, "player": s.player, "saved_at": time.time(), "mode": s.mode,
                "table": s.table.snapshot(), "decisions": decisions, "turns": s.turns,
                "reads": {str(seat): r for seat, r in s.reads.items()}, "filmed": s.filmed,
-               "log": [dict(h, steps=list(h["steps"])) for h in s.log], "explained": dict(s.explained)}
+               # only finished hands: the table itself is saved between hands, and the log must match it
+               "log": [dict(h, steps=list(h["steps"])) for h in s.log if h.get("result")], "explained": dict(s.explained)}
     summary = {"session_id": s.sid, "saved_at": session["saved_at"], "hands": len(session["table"]["hands"]),
                "decisions": len(decisions), "leaks": leaks.summarize(decisions)}
 
@@ -280,7 +286,7 @@ def _scouting(s: Session) -> list[dict]:
 def _maybe_scout(s: Session) -> None:
     """At a mystery table, every few hands, send the Scout to read each bot (in the background)."""
     hands = len(s.table.history)
-    if not s.table.mystery or hands % scout.SCOUT_EVERY or os.environ.get("COACH") == "off":
+    if not s.table.mystery or hands % scout.SCOUT_EVERY or os.environ.get("SCOUT", os.environ.get("COACH")) == "off":
         return
     if s.scouting and not s.scouting.done():
         return
@@ -290,6 +296,7 @@ def _maybe_scout(s: Session) -> None:
             if caps.take(s.player):
                 return  # over today's limit: keep the old assumption
             s.reads.update(await scout.scout_table(s.table))
+            _save(s)  # the hand was saved before the reads arrived: save again so a restore has them
         except Exception:  # a failed read just leaves the old assumption in place
             log.exception("Scout failed for session %s", s.sid)
 
@@ -366,7 +373,8 @@ async def new_table(req: NewTable):
 @app.get("/api/table/{sid}")
 async def get_table(sid: str):
     s = _session(sid)
-    return _state(sid, s, log=s.log, explained=s.explained)  # everything a reloaded page needs
+    # everything a reloaded page needs; sessions saved by older versions have no hand log
+    return _state(sid, s, log=s.log, explained=s.explained, log_missing=s.log_missing, log_since=LOG_SINCE)
 
 
 @app.post("/api/table/{sid}/deal")

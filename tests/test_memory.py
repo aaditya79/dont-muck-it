@@ -239,3 +239,58 @@ def test_stats_come_from_history(client):
                                                           if any(d.street == s for d in decisions)]
     assert stats["result_bb"] == pytest.approx(sum(h["result_bb"] for h in stats["by_hand"]), abs=0.01)
     assert sum(r["bb_lost"] for r in stats["leaks"]) <= stats["bb_lost"] + 0.01
+
+
+def test_a_mystery_table_comes_back_with_its_log_reads_and_last_explanation(client, monkeypatch):
+    async def fake_scout(table, make_model=None):  # the Scout's answer without a model
+        return {1: {"seat": 1, "style": "station", "reason": "They played 70.0% of hands."}}
+    monkeypatch.setenv("SCOUT", "on")
+    monkeypatch.setattr(server.scout, "scout_table", fake_scout)
+    sid = client.post("/api/table", json={"bots": ["station", "tight"], "mode": "review", "mystery": True}).json()["session_id"]
+    play_hands(client, sid, server.scout.SCOUT_EVERY)   # the Scout is sent after this hand, in the background
+    s = server._sessions[sid]
+    deadline = time.time() + 3
+    while not s.reads:
+        assert time.time() < deadline, "the Scout's read never arrived"
+        time.sleep(0.01)
+    said = {"kind": "review", "headline": "Your move was 0.4 BB worse on average.", "claims": [], "queries": [], "blocked": [], "status": "passed"}
+    s.explained["review:0"] = said
+    play_hands(client, sid, 1)
+    doc = saved(sid)
+    assert doc["reads"]["1"]["style"] == "station" and doc["explained"]["review:0"] == said
+
+    server._sessions.clear()  # the server restarts
+    again = client.get(f"/api/table/{sid}").json()
+    assert again["reads"] == [{"seat": 1, "style": "Calling Station", "reason": "They played 70.0% of hands."}]
+    assert [h["hand"] for h in again["log"]] == list(range(1, server.scout.SCOUT_EVERY + 2)) and not again["log_missing"]
+    assert again["explained"] == doc["explained"]  # what the coach said about each move, the last one included
+    assert [seat["name"] for seat in again["view"]["seats"]] == ["You", "Seat 2", "Seat 3"]
+
+    # A session saved by an older version has no hand log: the page is told so, instead of showing an empty log.
+    del doc["log"]
+    storage.open_store().put(f"sessions/{sid}.json", doc)
+    server._sessions.clear()
+    old = client.get(f"/api/table/{sid}").json()
+    assert old["log"] == [] and old["log_missing"] and old["log_since"] == server.LOG_SINCE
+
+
+def test_a_save_in_the_middle_of_a_hand_keeps_only_finished_hands(client):
+    sid = client.post("/api/table", json={"bots": ["station"], "mode": "review"}).json()["session_id"]
+    play_hands(client, sid, 2)
+    data = client.post(f"/api/table/{sid}/deal", json={}).json()
+    while not data["view"]["legal"]:
+        data = client.post(f"/api/table/{sid}/deal", json={}).json()
+    s = server._sessions[sid]
+    done = len(s.table.history) - 1
+    s.unsaved = None
+    client.post(f"/api/table/{sid}/mode", json={"mode": "review"})  # any request; then save by hand, as a late Scout read would
+    import asyncio
+    doc = None
+    def build():
+        nonlocal doc
+        async def go():
+            server._save(s); await asyncio.gather(*s.saves)
+        asyncio.run(go())
+        doc = storage.open_store().get(f"sessions/{sid}.json")
+    build()
+    assert [h["hand"] for h in doc["log"]] == [h.number for h in s.table.history if h.result] and len(doc["log"]) == done

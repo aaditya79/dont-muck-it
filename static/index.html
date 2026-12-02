@@ -717,6 +717,7 @@ async function startGame(data) {
   setModeButtons(); $("log").replaceChildren(); $("answers").replaceChildren();
   said = {}; explained = data.explained || {}; waiting = new Set(); whySlots = {}; handBox = null; faceUp = new Set(); dealtHand = 0;
   shownAmt = {}; lastLine = ""; thinking = null;
+  if (data.log_missing) $("log").append(el("p", "coach-msg quiet", `Hand history isn't available for sessions saved before ${data.log_since}.`));
   (data.log || []).forEach(replayHand);  // a restored session brings its hand log back
   suggestions(); render(); coachIdle();
   if (data.best) myTurn(data, askCoach("hint", data.n));
