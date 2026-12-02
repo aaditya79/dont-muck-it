@@ -7,7 +7,7 @@ The idea behind it: the coach is not allowed to do poker math. Code solves every
 the numbers in DuckDB tables. The coach can only get a number by writing SQL against those tables,
 and a flow guard in code checks everything it says before you see it.
 
-**Deployed app:** not deployed yet. The link goes here.
+**Deployed app:** https://dont-muck-it-929001279438.us-east1.run.app
 
 IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 
