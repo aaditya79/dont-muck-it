@@ -318,6 +318,8 @@ class Problem:
     reason: str               # wrong_move, invented_number, wrong_column, wrong_row, uninformative, spelled_number, overclaim, bad_citation
     detail: str               # the sentence the coach is shown on its retry
     claim: int | None = None  # which claim (0-based), or None for the move
+    said: str | None = None   # the claim's sentence, kept for the eval records
+    cited: str | None = None  # what it cited: 'table.column row value'
 
 
 def check_claim(ledger: Ledger, c: Claim, aggregates_ok: bool = False) -> list[tuple[str, str]]:
@@ -488,7 +490,8 @@ def check_advice(spot: Spot, ledger: Ledger, move: str, raise_to_bb: float | Non
     for i, c in enumerate(claims):
         found = check_claim(ledger, c)
         found = found or check_row(ledger, c, spot, mode)
-        problems += [Problem(reason, f"Claim {i + 1}: {detail}", i) for reason, detail in found]
+        problems += [Problem(reason, f"Claim {i + 1}: {detail}", i, c.text, f"{c.table}.{c.column} {c.row_id} {c.value:g}")
+                     for reason, detail in found]
         if not found:
             verified.append(i)
     return Verdict(problems, move_ok, verified)
@@ -500,7 +503,8 @@ def check_answer(ledger: Ledger, claims: list[Claim]) -> Verdict:
     for i, c in enumerate(claims):
         found = check_claim(ledger, c, aggregates_ok=True)
         found = found or check_row(ledger, c)
-        problems += [Problem(reason, f"Claim {i + 1}: {detail}", i) for reason, detail in found]
+        problems += [Problem(reason, f"Claim {i + 1}: {detail}", i, c.text, f"{c.table}.{c.column} {c.row_id} {c.value:g}")
+                     for reason, detail in found]
         if not found:
             verified.append(i)
     return Verdict(problems, True, verified)

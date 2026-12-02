@@ -145,6 +145,8 @@ async def run_text2sql(g: dict, make_model: Callable[[str], Model], model: str) 
     return {**_base(g, "text2sql", model, started, ctx), "answered": True, "error": None,
             "move": out.move, "raise_to_bb": out.raise_to_bb, "wrong_move": not verdict.move_ok,
             "would_be_blocked": not verdict.clean, "reasons": dict(reasons), "claims": len(out.claims),
+            "problems": [{"reason": p.reason, "said": p.said, "cited": p.cited, "detail": p.detail} for p in verdict.problems],
+            "answer": [c.model_dump() for c in out.claims],  # kept so the guard can be rerun on it without a model
             "claims_that_fail": len(out.claims) - len(verdict.verified), "queries": len(ctx.ledger.queries),
             "refused_queries": sum(1 for q in ctx.ledger.queries if q.refused)}
 

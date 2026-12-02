@@ -136,6 +136,9 @@ class Coaching:
             "status": self.status,
             "first_draft_blocked": bool(reasons),
             "first_draft_reasons": sorted(set(reasons[0])) if reasons else [],
+            # every blocked sentence with what it cited, per blocked answer (the first is the first draft)
+            "blocked_details": [[{"reason": p.reason, "said": p.said, "cited": p.cited, "detail": p.detail}
+                                 for p in answer] for answer in self.blocked],
             "blocked_answers": len(reasons),
             "template": self.status == "template",
             "claims_shown": len(self.claims),
