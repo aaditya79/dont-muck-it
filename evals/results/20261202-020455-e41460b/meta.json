@@ -1,0 +1,33 @@
+{
+ "run_id": "20261202-020455-e41460b",
+ "timestamp": "2026-12-02T02:04:55+00:00",
+ "git_commit": "e41460b",
+ "git_dirty": false,
+ "set": "close",
+ "spots": 10,
+ "repeats": 3,
+ "arms": [
+  "full"
+ ],
+ "model": "vertex_ai/gemini-3.5-flash",
+ "close_effort": "medium",
+ "parallel": 3,
+ "langfuse_session": "eval-20261202-020455-e41460b",
+ "spot_ids": [
+  "c01",
+  "c02",
+  "c03",
+  "c04",
+  "c05",
+  "c06",
+  "c07",
+  "c08",
+  "c09",
+  "c10"
+ ],
+ "status": "complete",
+ "ended": "2026-12-02T02:10:01+00:00",
+ "wall_seconds": {
+  "full": 304.5
+ }
+}

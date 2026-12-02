@@ -76,5 +76,17 @@
   "g58",
   "g59",
   "g60"
- ]
+ ],
+ "status": "complete",
+ "completion": "set manually after the run (runner predates status marking)",
+ "ended": "2026-12-02T02:04:54+00:00",
+ "completion_evidence": {
+  "last_record_written": "2026-12-02T02:04:54+00:00",
+  "records_per_arm": {
+   "alone": 180,
+   "text2sql": 180,
+   "full": 180
+  },
+  "records_expected_per_arm": 180
+ }
 }
