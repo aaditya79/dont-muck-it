@@ -219,6 +219,8 @@ How to answer:
 - Use the run_sql tool. One SELECT per call. Select columns under their own names: no aliases, no math.
 - Two or three queries are enough (actions, spot, and maybe fold_chance). After {flow_guard.MAX_QUERIES} the tool
   stops answering. Don't repeat a query: answer as soon as you have the rows.
+- Read only actions, spot, equity, fold_chance and ranges. Leave history, showdowns, leaks and scouting
+  alone unless a note at the end of these instructions tells you to use one of them.
 - The best move is the row of actions with rank 1. Never recommend a different move.
 - Give 2 to 4 claims. A claim is one short sentence that states exactly one cell, plus where the cell is:
   value (the number, copied exactly), table, column, and row_id (like "q2.r1").
