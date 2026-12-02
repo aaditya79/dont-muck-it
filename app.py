@@ -103,8 +103,9 @@ class NewTable(BaseModel):
 
 
 class NewChallenge(BaseModel):
-    bots: list[str] = Field(min_length=1, max_length=5)
+    bots: list[str] = Field(default_factory=list, max_length=5)
     mystery: bool = False
+    session: str | None = None  # make it from this table's lineup (the page doesn't know a mystery table's styles)
 
 
 class Move(BaseModel):
@@ -446,6 +447,9 @@ async def new_table(req: NewTable):
 @app.post("/api/challenge")
 async def new_challenge(req: NewChallenge):
     """A link a friend can open: the same bots and the same 20 deals for everyone who plays it."""
+    if req.session:
+        table = _session(req.session).table
+        req.bots, req.mystery = [seat.style for seat in table.seats[1:]], table.mystery
     try:
         Table(req.bots, mystery=req.mystery)  # the same checks a table makes
     except ValueError as e:

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%231f5c44' stroke='%23d9a93f' stroke-width='2'/%3E%3Ctext x='16' y='21' font-size='13' font-weight='700' text-anchor='middle' fill='%23d9a93f' font-family='sans-serif'%3EDM%3C/text%3E%3C/svg%3E">
 <title>Don't Muck It</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -115,7 +116,7 @@ legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
   font-variant-numeric: tabular-nums; }
 header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 8px 16px;
   background: linear-gradient(#432b1d, var(--rail)); border-bottom: 2px solid var(--rail-light); position: relative; z-index: 5; }
-header .name { font-weight: 800; font-size: 20px; margin-right: auto; letter-spacing: -0.01em; white-space: nowrap; }
+header .name { margin: 0; line-height: inherit; font-family: inherit; font-weight: 800; font-size: 20px; margin-right: auto; letter-spacing: -0.01em; white-space: nowrap; }
 .mode-toggle { display: flex; background: rgba(0,0,0,.3); border-radius: 999px; padding: 3px; }
 .mode-toggle button { border: 0; background: transparent; color: var(--chalk); padding: 6px 14px; border-radius: 999px; font-size: 15px; }
 .mode-toggle button[aria-pressed="true"] { background: var(--brass); color: var(--slate); font-weight: 600; }
@@ -437,6 +438,27 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
   border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.45); white-space: nowrap; }
 #tip b { font-variant-numeric: tabular-nums; }
 @media (max-width: 700px) { .two { grid-template-columns: 1fr; } }
+
+/* ---------- challenge a friend ---------- */
+dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
+.chal-chip { border: 1px solid rgba(217,169,63,.6); background: rgba(0,0,0,.28); color: var(--brass); font: inherit; font-size: 13px; font-weight: 700;
+  border-radius: 999px; padding: 4px 12px; cursor: pointer; white-space: nowrap; }
+.chal-card { background: rgba(0,0,0,.28); border: 1px solid rgba(217,169,63,.6); border-radius: 14px; padding: 16px; margin: 0 0 18px; }
+.chal-card h2, .chal h3 { margin: 0 0 6px; font-size: 20px; }
+.chal-card p, .chal p { margin: 0 0 10px; color: var(--chalk); line-height: 1.4; }
+.chal-card .row, .chal .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 0; }
+.chal-card input, .chal input { flex: 1; min-width: 0; padding: 10px; border-radius: 8px; border: 0; font: inherit; }
+.chal-card .quiet-link { background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font: inherit; font-size: 14px; padding: 8px 0 0; }
+.standings { width: 100%; border-collapse: collapse; margin: 12px 0 4px; font-variant-numeric: tabular-nums; }
+.standings th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid #36424c; }
+.standings td { padding: 8px; border-bottom: 1px solid #2c363f; }
+.standings td.n, .standings th.n { text-align: right; }
+.standings tr.me td { background: rgba(217,169,63,.14); font-weight: 700; }
+.standings .place { width: 28px; color: var(--brass); font-weight: 800; }
+.chal .fine { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+@media (max-width: 900px) { .chal-chip { font-size: 12px; padding: 3px 8px; } header .name.with-chip { display: none; }
+  .chal-card .row input, .chal .row input { flex-basis: 100%; } .chal-card .row .primary, .chal .row .primary { flex: 1; }
+  .standings { font-size: 14px; } .standings td, .standings th { padding: 6px 4px; } .standings td.n { white-space: nowrap; } .standings .of { display: none; } }
 .note { background: var(--slate); border-radius: 10px; padding: 12px 14px; }
 .note .when { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--card); color: var(--slate); z-index: 30;
@@ -488,10 +510,11 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
 </head>
 <body>
 
-<section id="setup">
+<section id="setup" role="main">
   <div class="setup-wrap">
     <form class="setup-card" id="setup-form">
       <h1 class="logo"><span class="tilt">Don't</span><br>Muck It</h1>
+      <div class="chal-card hidden" id="chal-card"></div>
       <p class="tagline">Play hands against bots. When it's your turn, the coach shows the best move and the numbers behind it.</p>
 
       <fieldset>
@@ -547,7 +570,8 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
 
 <section id="game" class="hidden">
   <header>
-    <span class="name">Don't Muck It</span>
+    <h1 class="name">Don't Muck It</h1>
+    <button class="chal-chip hidden" id="chal-chip" type="button" title="Challenge standings"></button>
     <div class="mode-toggle" role="group" aria-label="Coaching mode">
       <button type="button" data-mode="hint">Hint</button>
       <button type="button" data-mode="review">Review</button>
@@ -571,6 +595,7 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
         <button class="ghost" id="sound-toggle" type="button"></button>
         <button class="ghost" id="talk-toggle" type="button"></button>
         <button class="ghost" id="tips-again" type="button">Show tips again</button>
+        <div><button class="ghost" id="challenge-btn" type="button">Challenge a friend</button><p class="fine">A link to 20 hands with these bots and the same cards for everyone.</p></div>
         <button class="ghost" id="new-table" type="button">New table</button>
       </div>
     </details>
@@ -622,6 +647,10 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
   <div class="stats-head"><h2 id="stats-title">Your session</h2><button class="ghost" id="close-stats" type="button">Close</button></div>
   <div class="stats-body" id="stats-body"></div>
 </dialog>
+<dialog id="challenge" class="sheet narrow" aria-labelledby="challenge-title">
+  <div class="stats-head"><h2 id="challenge-title">Challenge</h2><button class="ghost" id="close-challenge" type="button">Close</button></div>
+  <div class="stats-body" id="challenge-body"></div>
+</dialog>
 <div id="tip" class="hidden"></div>
 <div class="toast hidden" id="toast" role="status"></div>
 
@@ -669,7 +698,7 @@ function setInbox(count) {
   $("open-inbox").setAttribute("aria-label", `Film study inbox, ${count} note${count === 1 ? "" : "s"}` + (count > seen ? ", new" : ""));
 }
 
-const bbNum = (chips) => { const v = chips / (view ? view.big_blind : 100); return Number.isInteger(v) ? String(v) : v.toFixed(1); };
+const bbNum = (chips) => { const v = chips / (view ? view.big_blind : 100); return Number.isInteger(v) ? String(v) : Math.round(v * 100) % 10 ? v.toFixed(2) : v.toFixed(1); };  // a split pot can leave a quarter BB: never round a stack
 const bb = (chips) => bbNum(chips) + " BB";
 const signedBB = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2).replace(/(\.\d)0$/, "$1") + " BB";
 
@@ -682,7 +711,7 @@ async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || "Something went wrong. Try again.");
+  if (!res.ok) throw Object.assign(new Error(data.detail || "Something went wrong. Try again."), { status: res.status });
   return data;
 }
 
@@ -835,6 +864,7 @@ async function startGame(data) {
   setModeButtons(); $("log").replaceChildren(); $("answers").replaceChildren();
   said = {}; explained = data.explained || {}; waiting = new Set(); whySlots = {}; handBox = null; faceUp = new Set(); dealtHand = 0;
   shownAmt = {}; lastLine = ""; thinking = null; talk = null; replay = null;
+  challenge = data.challenge || null; challengeChip();
   if (data.log_missing) $("log").append(el("p", "coach-msg quiet", `Hand history isn't available for sessions saved before ${data.log_since}.`));
   (data.log || []).forEach(replayHand);  // a restored session brings its hand log back
   suggestions(); render(); coachIdle();
@@ -896,6 +926,13 @@ function heroPicker() {
 heroPicker();
 $("tips-again").onclick = () => { localStorage.removeItem("dmi_tip"); localStorage.removeItem("dmi_bb_tip"); $("menu").open = false; placeTip(); toast("Tips will show again on the Coach tab."); };
 $("bbtip").querySelector("button").onclick = () => { localStorage.setItem("dmi_bb_tip", "1"); $("bbtip").classList.add("hidden"); };
+$("challenge-btn").onclick = async () => {
+  $("menu").open = false;
+  if (challenge) return openChallenge(challenge.id);
+  try { openChallenge((await api("/api/challenge", { session: sid })).challenge_id); } catch (err) { toast(err.message); }
+};
+$("chal-chip").onclick = () => challenge && openChallenge(challenge.id);
+$("close-challenge").onclick = () => $("challenge").close();
 $("new-table").onclick = () => { $("menu").open = false; $("game").classList.add("hidden"); $("setup").classList.remove("hidden"); };
 document.addEventListener("click", (e) => { if ($("menu").open && !$("menu").contains(e.target)) $("menu").open = false; });
 
@@ -1075,7 +1112,11 @@ function renderActions() {
   if (busy) return;
   const lg = view.legal;
   if (!lg) {
-    if (view.street === "over" || view.hand === 0) {
+    if (challenge && view.street === "over" && view.hand >= challenge.hands) {  // the 20 hands are played
+      const b = el("button", "primary next-hand", "See the standings "); b.append(el("kbd", "", "Enter"));
+      b.onclick = () => openChallenge(challenge.id); box.append(b);
+      if (!challenge.shown) { challenge.shown = true; setTimeout(() => openChallenge(challenge.id), 900); }
+    } else if (view.street === "over" || view.hand === 0) {
       const b = el("button", "primary next-hand", view.hand ? "Deal next hand " : "Deal "); b.append(el("kbd", "", "Enter"));
       b.onclick = deal; box.append(b);
       if (!typing()) b.focus({ preventScroll: true });  // never take the keyboard away from a question being typed
@@ -1557,15 +1598,22 @@ async function deal() {
     coachIdle();
     const data = await api(`/api/table/${sid}/deal`, {}); setReads(data);
     const hint = data.best ? askCoach("hint", data.n) : null;  // already running on the server
-    said = {}; lastBoard = 0; faceUp = new Set(); view = data.start;
+    said = {}; lastBoard = 0; faceUp = new Set(); view = data.start; challengeChip();
     openHand(view.hand, view.seats[0].position, view.seats[0].cards);
     blip("card"); render(); await sleep(STEP_MS);
     await playSteps(data.steps);
     view = data.view;
     if (hint) myTurn(data, hint);
     if (view.result) { closeHand(view.result, view.seats.map((s) => s.name)); coachResult(); }
-  } catch (err) { toast(err.message); }
+  } catch (err) { await outOfStep(err); }
   busy = false; render();
+}
+
+// A 409 means the table has moved on (the same session is open in another tab): show where it is now.
+async function outOfStep(err) {
+  toast(err.message);
+  if (err.status !== 409 || (challenge && challenge.played >= challenge.hands)) return;
+  try { await startGame(await api(`/api/table/${encodeURIComponent(sid)}`)); } catch (e) { /* keep what is on screen */ }
 }
 
 async function act(action, amount) {
@@ -1583,11 +1631,92 @@ async function act(action, amount) {
     view = data.view;
     if (hint) myTurn(data, hint);
     if (view.result) { closeHand(view.result, view.seats.map((s) => s.name)); coachResult(); }
-  } catch (err) { toast(err.message); }
+  } catch (err) { await outOfStep(err); }
   busy = false; render();
 }
 addEventListener("resize", () => view && !busy && render());
 
+
+/* ---------- challenge a friend ---------- */
+// A challenge is a link: the same bots and the same 20 deals for everyone who opens it, coach in Review mode.
+// The standings rank decisions (how often the best move was found, then BB lost to mistakes), never chips.
+let challenge = null;  // { id, hands, played, session } while this table is a challenge
+const challengeLink = (id) => `${location.origin}${location.pathname}?challenge=${id}`;
+function challengeChip() {
+  const chip = $("chal-chip");
+  chip.classList.toggle("hidden", !challenge);
+  document.querySelector(".mode-toggle").classList.toggle("hidden", !!challenge);  // a challenge is played in Review mode
+  document.querySelector("header .name").classList.toggle("with-chip", !!challenge);
+  $("challenge-btn").textContent = challenge ? "Challenge standings" : "Challenge a friend";
+  if (challenge) chip.textContent = `Challenge · hand ${Math.min(Math.max(view.hand, 1), challenge.hands)} of ${challenge.hands}`;
+}
+function lineup(c) {
+  if (c.mystery) return `${c.bots.length} bot${c.bots.length === 1 ? "" : "s"} whose styles are hidden`;
+  const names = c.bots.map((b) => `${b.name} (${b.label})`);
+  return names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names.at(-1) : names[0];
+}
+function standings(c, mine) {
+  if (!c.results.length) return el("p", "fine", "Nobody has finished yet. The standings fill in as people play their 20 hands.");
+  const t = el("table", "standings"), head = el("tr");
+  [["", ""], ["Player", ""], ["Best move found", "n"], ["Lost to mistakes", "n"]].forEach(([h, cls]) => head.append(el("th", cls, h)));
+  t.append(head);
+  c.results.forEach((r) => {
+    const row = el("tr", r.session === mine ? "me" : "");
+    row.append(el("td", "place", String(r.place)), el("td", "", r.nickname + (r.session === mine ? " (you)" : "")),
+      el("td", "n", `${r.pct_best}%`), el("td", "n", `${r.bb_lost} BB`));
+    row.children[2].append(el("span", "of", ` · ${r.best} of ${r.decisions}`));
+    t.append(row);
+  });
+  return t;
+}
+function copyRow(id) {
+  const row = el("div", "row"), link = el("input"), copy = el("button", "ghost", "Copy link");
+  link.readOnly = true; link.value = challengeLink(id); link.setAttribute("aria-label", "Challenge link"); link.onfocus = () => link.select();
+  copy.type = "button";
+  copy.onclick = async () => { try { await navigator.clipboard.writeText(link.value); toast("Link copied."); } catch { link.select(); toast("Press Ctrl+C or Cmd+C to copy."); } };
+  row.append(link, copy); return row;
+}
+async function openChallenge(id) {
+  let c;
+  try { c = await api(`/api/challenge/${encodeURIComponent(id)}`); } catch (err) { return toast(err.message); }
+  const mine = challenge && challenge.id === id ? challenge.session : null;
+  const done = mine && c.results.some((r) => r.session === mine);
+  const body = el("div", "chal");
+  body.append(el("h3", "", done ? "You finished the challenge" : mine ? "Challenge in progress" : "Challenge a friend"),
+    el("p", "", `${c.hands} hands against ${lineup(c)}. Everyone who opens the link gets the same cards in every hand and starts each hand with 100 BB. ` +
+      "The standings count decisions, not chips: how often you found the best move, then how much your mistakes cost."),
+    copyRow(id), standings(c, mine));
+  if (!mine) {
+    const row = el("div", "row"), play = el("button", "primary", "Play it yourself");
+    play.type = "button"; play.onclick = () => { location.href = challengeLink(id); };
+    row.append(play); body.append(row, el("p", "fine", "No accounts and no emails: the link is all anyone needs."));
+  }
+  $("challenge-title").textContent = done ? "Challenge standings" : "Challenge";
+  $("challenge-body").replaceChildren(body);
+  if (!$("challenge").open) $("challenge").showModal();
+}
+// Opened from a challenge link: the setup screen offers the challenge first.
+async function challengeInvite(id) {
+  let c;
+  try { c = await api(`/api/challenge/${encodeURIComponent(id)}`); } catch (err) { return toast(err.message); }
+  const card = $("chal-card"), row = el("div", "row"), name = el("input"), play = el("button", "primary", "Play the challenge"), skip = el("button", "quiet-link", "Or set up your own table instead");
+  name.maxLength = 20; name.placeholder = "Nickname (optional)"; name.setAttribute("aria-label", "Nickname for the standings");
+  name.value = localStorage.getItem("dmi_nick") || "";
+  play.type = "button"; skip.type = "button";
+  play.onclick = async () => {
+    localStorage.setItem("dmi_nick", name.value.trim());
+    try { await startGame(await api("/api/table", { bots: ["balanced"], challenge: id, nickname: name.value.trim() || undefined, player_id: localStorage.getItem("dmi_player") || undefined })); }
+    catch (err) { toast(err.message); }
+  };
+  skip.onclick = () => { card.classList.add("hidden"); $("mini").classList.remove("hidden"); document.querySelectorAll("#setup-form > fieldset, #setup-form > .primary, #setup-form > .restore, #setup-form > .tagline").forEach((e) => e.classList.remove("hidden")); history.replaceState(null, "", location.pathname); };
+  row.append(name, play);
+  card.replaceChildren(el("h2", "", "You've been challenged"),
+    el("p", "", `${c.hands} hands against ${lineup(c)}. You get the same cards as everyone else who plays this link, and the coach reviews each move after you make it.`),
+    el("p", "", "The standings count decisions, not chips: how often you found the best move, then how much your mistakes cost."),
+    row, standings(c, null), skip);
+  card.classList.remove("hidden"); $("mini").classList.add("hidden");  // the preview shows a table you would set up, not the challenge's
+  document.querySelectorAll("#setup-form > fieldset, #setup-form > .primary, #setup-form > .restore, #setup-form > .tagline").forEach((e) => e.classList.add("hidden"));
+}
 /* ---------- stats ---------- */
 // Every number comes from /stats, which runs SQL on the same tables the coach reads.
 const NS = "http://www.w3.org/2000/svg";
@@ -1737,6 +1866,8 @@ $("stats").addEventListener("close", () => tip());
   const saved = localStorage.getItem("dmi_session");
   if (saved) $("restore-id").value = saved;
   if (innerWidth <= 900) $("restore-id").placeholder = "Session ID";
+  const invited = new URLSearchParams(location.search).get("challenge");
+  if (invited) challengeInvite(invited);
 })();
 </script>
 </body>

@@ -186,6 +186,11 @@ def test_a_challenge_gives_everyone_the_same_deals_and_ranks_by_decisions(client
     assert results[0]["pct_best"] == 100 and results[0]["bb_lost"] == 0 and results[1]["pct_best"] < 100 and results[1]["bb_lost"] > 0
     assert "seed" not in json.dumps(client.get(f"/api/challenge/{cid}").json())
     assert client.get("/api/challenge/nope-nope").status_code == 404
+    # a challenge made from a table copies its lineup, and a mystery table's styles stay hidden
+    hidden = client.post("/api/table", json={"bots": ["loose", "tight"], "mode": "review", "mystery": True}).json()["session_id"]
+    copy = client.post("/api/challenge", json={"session": hidden}).json()
+    assert copy["mystery"] and copy["bots"] == [None, None] and "loose" not in json.dumps(copy)
+    assert client.post("/api/challenge", json={}).status_code == 400
     server._sessions.clear()  # a restart: the session comes back as a finished challenge
     back = client.get(f"/api/table/{fish}").json()
     assert back["challenge"] == {"id": cid, "hands": 20, "played": 20, "session": fish[:8]} and back["mode"] == "review"

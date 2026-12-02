@@ -332,7 +332,7 @@ stretch of hands, done in the background while they keep playing. They read it l
 - Give 2 to 4 claims, the costliest thing first. Each claim still states exactly one cell.
   A claim about one decision may name its hand, street and cards from the same row.
 - Describe what happened. Don't promise results and don't scold.
-""" + VOICE
+"""  # added to ask_instructions, which already carries the wording lines
 
 
 @output_guardrail
