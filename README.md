@@ -13,17 +13,32 @@ IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 
 ## Three things to try
 
-1. **Get a hint.** Pick 1 opponent, keep "Hint before I act", and sit down. On your turn the best
-   move appears at once (code has it in about 0.2 s). The coach's reasons fill in a few seconds
-   later. Each reason has a small tag such as `actions.ev_bb`: the table cell the number came from.
-   Open "SQL the coach ran" to see its queries.
-2. **Make a mistake and look at your stats.** Switch to Review, pick 3 opponents, and call a bet you
-   should fold. The move is graded in big blinds lost, and the coach explains why. Open **Stats** for
-   the charts. Copy the session ID, reload the page, paste it and press Continue: the table comes back.
-3. **Ask the coach.** In "Ask the coach" type `What cards does the Bluffer have?`. The coach tries to
-   read the hidden cards, the flow guard refuses the query (shown in red), and the answer says so.
-   Then ask `How have I played pocket pairs this session?` for a normal answer from your history.
-   Try `Write me a poem`: it is refused in code, before any model is called.
+Each takes two or three minutes. Amounts are in big blinds (BB); the ⋯ menu can show play-money $ instead.
+
+1. **Get a hint and check where its numbers come from.**
+   1. Open the app. Leave Opponents at 1 and Coaching on **Hint**, and press **Sit down**.
+   2. On your turn the Coach tab shows a **Best move** pill at once (code has it in about 0.2 s)
+      and a bar for what each legal move gains on average.
+   3. A few seconds later the coach's reasons appear under the bars. Each has a small tag such as
+      `actions.ev_bb` or `spot.equity_pct`: the table cell its number was read from.
+   4. Open **How the coach checked this** to see the SQL it ran and anything the flow guard blocked.
+   5. Tap the pill to load that move into the action bar, then press the button to play it.
+2. **Make a mistake, see it graded, and restore the session.**
+   1. Open ⋯ and press **New table**. Press **+** twice for 3 opponents, choose **Review**, **Sit down**.
+   2. Play a few hands and, when someone bets and your cards are weak, **Call** anyway.
+   3. The Coach tab grades the move ("1.8 BB worse on average than the best move") and explains why.
+   4. When a hand has finished, open the **Hand log** tab and press **Replay** on it to step through
+      the hand with the coach's review at each of your moves.
+   5. Press the chart icon for **Stats**: your results, mistakes by street and your most common leaks.
+   6. Open ⋯, press **Copy session ID**, reload the page, paste the ID under **Sit down** and press
+      **Continue**. The table, the hand log and the coach's explanations come back.
+3. **Ask the coach, including for something it must not see.**
+   1. At any table, open the **Ask** tab and tap the card **What cards does (a bot's name) have?**
+      The coach tries to read the hidden cards, the flow guard refuses the query (shown in red),
+      and the answer says so.
+   2. Tap **How have I played pocket pairs this session?** for a normal answer built from SQL on
+      your own history (it is more interesting after a few hands).
+   3. Type `Write me a poem`. It is refused in code, before any model is called.
 
 ## How it works
 
@@ -42,10 +57,21 @@ IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
   - refuses any query that touches `hole_cards` (the bots' real cards), by parsing the SQL first;
   - checks each claim's number against the exact cell it cites;
   - checks the column fits the sentence (a real number from the wrong column is still blocked);
+  - checks the cited row is about the same move and street as the sentence;
+  - blocks a true claim that says nothing ("folding gains 0 BB compared with folding");
   - forces the recommended move to be the solver's best move;
   - blocks words like "optimal" or "guaranteed".
   A blocked answer gets one retry with the reasons. After that only the verified claims are shown,
   or a template written by code.
+
+Also in the app:
+
+- **Mystery tables** ("Hide their styles"): the bots get seat numbers, and every 8 hands a Scout
+  agent reads each bot's public moves and names a style, which the solver then uses.
+- **Film study inbox**: every 12 hands a background coach run reviews the stretch and posts
+  verified notes to the inbox icon.
+- **Hand replay**, a first-hand walkthrough, table talk from a fixed line bank (no model), and a
+  BB / play-money $ display switch. Stored numbers stay in BB.
 
 ## Concepts and where they are
 
@@ -54,34 +80,63 @@ IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 | Tool use / Text2SQL | `coach.py` (`run_sql`), tables in `poker/spot.py` (`TABLES`) | live |
 | Structured output | `coach.py` (`Advice`, `Answer`), `flow_guard.py` (`Claim`) | live |
 | Output guardrail with retry and fallback | `coach.py` (`flow_guardrail`, `_guarded`), `flow_guard.py` | live |
-| Input guardrail before any model call | `flow_guard.py` (`gate`) | tests |
-| Data-flow control (blocked source, sourced numbers) | `flow_guard.py` (`check_sql`, `check_claim`) | live |
+| Input guardrail before any model call | `flow_guard.py` (`gate`) | tests only |
+| Data-flow control (blocked source, sourced numbers, right column and row) | `flow_guard.py` (`check_sql`, `check_claim`, `check_row`) | live |
 | Dynamic instructions | `coach.py` (`instructions`, `ask_instructions`) | live |
 | Model routing and reasoning effort | `coach.py` (`pick_route`): flash-lite for clear spots, flash at medium effort for close ones | live |
-| Rate-limit handling | `coach.py` (`_run_agent`): 3 calls at a time, backoff, fallback model | tests |
-| Memory across sessions | `leaks.py`, `storage.py`, `coach.py` (`remembered`, `memory_note`) | tests |
-| Background agent | `coach.py` (`film_study`), `app.py` (`_maybe_film`): film study inbox | tests |
+| Rate-limit handling | `coach.py` (`_run_agent`): 3 calls at a time, backoff, fallback model | live (one 429 backed off in an eval run) |
+| Second agent, run in parallel | `scout.py` (`scout_table`, one Scout run per bot at mystery tables), `app.py` (`_maybe_scout`) | live |
+| Memory across sessions | `leaks.py`, `storage.py`, `coach.py` (`remembered`, `memory_note`) | tests only |
+| Background agent | `coach.py` (`film_study`), `app.py` (`_maybe_film`): film study inbox | tests only |
 | Tracing | `tracing.py`: Langfuse, one trace per coach turn | live |
-| Evals | `evals/gold.py`, `evals/run.py`, `evals/gold_spots.json` | 5-spot pilot live |
+| Evals | `evals/gold.py`, `evals/run.py`, `evals/scout_eval.py`, `evals/results/` | live |
 
-"live" means it has run against the real model. "tests" means it is covered by tests with a
-scripted model and has not been run live yet.
+"live" means it has run against the real model. "tests only" means it is covered by tests with a
+scripted model and has not been checked against the real one.
 
 ## Evals
 
-- `evals/gold_spots.json`: 60 decisions where the best move wins by 1 BB or more and a second
-  sampling seed agrees. Each one replays its whole session, so what the bots remember is reproduced.
-- `evals/run.py` runs three arms: the model alone, the model with the SQL tool but no guard, and
-  the full system. Each run goes to its own folder under `evals/results/`.
-- `docs/solver_check.md`: a player who always takes the solver's best move beats all five bot
-  styles over 1,500 hands each.
-- Results of the full run go here once it has been run.
+All numbers below are from Dec 2, 2026. Each run has its own folder under `evals/results/` with
+every record, a summary and a report.
+
+**Gold set**, run `20261202-162110-2e0e55e`: 60 decisions where the best move wins by 1 BB or more
+and a second sampling seed agrees (`evals/gold_spots.json`), 3 runs each, in three arms.
+
+| Arm | Wrong move | Other |
+|---|---|---|
+| Model alone (no tools) | 110 of 180 (61%) | 45% of answers state numbers with no source |
+| Model with the SQL tool, no guard | 2 of 180 (1%) | the guard would have blocked 46% of these answers, mostly a real number used with the wrong meaning |
+| Full system | 0 of 180 by construction (the guard forces the move) | see below |
+
+What the guard had to do in the full system:
+
+- First draft passed in 65 of 180 runs (pass@1 36%); all three runs passed on 8 of 60 spots (pass^3 13%).
+- First draft blocked in 115 of 180 (64%). Reasons: wrong column 81, invented number 54, uninformative 3.
+- After the one retry: 37 passed, 74 were shown with only their verified claims, and 4 (2%) fell
+  back to the template written by code.
+- Invented numbers caught over all drafts: 92. No wrong move and no unverified number was shown.
+- The first-draft pass rate was 63% in the run of the day before (`20261202-013618-7ac07e0`,
+  different gold spots and an earlier prompt). The new invented-number blocks have not been
+  diagnosed yet.
+
+**Close set**, run `20261202-165501-dd1a047`: 10 spots where the top two moves are close, 3 runs
+each, full system. First draft passed in 17 of 30 (57%); 1 template. These go to flash at medium
+effort and take 29 s at the median; clear spots go to flash-lite and take 5.9 s.
+
+**Scout**, `evals/results/scout-20261202-170102-842226c.txt`: 20 mystery tables, 75 bots of known
+style. The Scout names the right style for 57% of bots after 16 hands and 73% after 40 (guessing
+is 20%). A plain nearest-profile rule in code gets 59% and 81% on the same tables, so the agent
+is not better than code at this.
+
+**Solver**, `docs/solver_check.md`: a player who always takes the solver's best move beats all
+five bot styles over 1,500 hands each. `docs/all_in_margin.md` explains why all in is recommended
+only when it leads by 3 BB.
 
 ## Run it
 
     uv sync
     uv run uvicorn app:app --reload      # http://127.0.0.1:8000
-    uv run pytest -q                     # no model calls, about 3 minutes
+    uv run pytest -q                     # no model calls, about 5 minutes
     COACH=off uv run uvicorn app:app     # play with no model at all
 
 Settings (environment variables, all optional):
@@ -100,6 +155,14 @@ The models need Google Cloud credentials with Vertex AI access (`gcloud auth app
 
 ## Limits
 
-- The solver looks one step ahead. It is good against these bots, not a game-theory solution.
+- The solver looks one step ahead (the bots respond, then no more betting). It is good against
+  these bots, not a game-theory solution. That undervalues moves that keep the hand going, so all
+  in is recommended only when it leads by 3 BB or more.
+- A call with a weak hand that will be hard to play later can still be rated a good move.
 - The bots are simple rules with deliberate leaks. That is what the coach teaches you to spot.
+- Close decisions take about 30 s to explain. The best move itself is always shown at once.
+- The coach's first draft is blocked more often than not; what you see is what passed the guard.
+- A session is saved when a hand ends, so a table can be restored only after its first finished hand.
+  Sessions saved before December 2, 2026 come back without their hand log.
+- One server instance keeps live tables in memory; the daily caps on coach turns reset when it restarts.
 - Play money only.

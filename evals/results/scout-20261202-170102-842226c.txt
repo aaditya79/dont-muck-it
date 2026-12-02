@@ -1,0 +1,10 @@
+2026-12-02T17:01:02Z
+after 16 hands, nearest usual counts (code): 44/75 correct (59%) | by true style: {'tight': '10/13', 'loose': '3/7', 'bluffer': '7/13', 'station': '18/19', 'balanced': '6/23'}
+   most common mistakes (truth, read): [(('balanced', 'tight'), 10), (('balanced', 'loose'), 4), (('loose', 'balanced'), 2), (('tight', 'balanced'), 2)]
+after 16 hands, Scout agent: 43/75 correct (57%) | by true style: {'tight': '11/13', 'loose': '0/7', 'bluffer': '8/13', 'station': '19/19', 'balanced': '5/23'}
+   most common mistakes (truth, read): [(('balanced', 'tight'), 9), (('balanced', 'bluffer'), 4), (('loose', 'bluffer'), 4), (('balanced', 'station'), 3)]
+after 40 hands, nearest usual counts (code): 61/75 correct (81%) | by true style: {'tight': '10/13', 'loose': '5/7', 'bluffer': '11/13', 'station': '19/19', 'balanced': '16/23'}
+   most common mistakes (truth, read): [(('balanced', 'tight'), 5), (('tight', 'balanced'), 3), (('loose', 'bluffer'), 2), (('balanced', 'bluffer'), 1)]
+after 40 hands, Scout agent: 55/75 correct (73%) | by true style: {'tight': '12/13', 'loose': '4/7', 'bluffer': '8/13', 'station': '19/19', 'balanced': '12/23'}
+   most common mistakes (truth, read): [(('balanced', 'tight'), 6), (('balanced', 'station'), 3), (('loose', 'bluffer'), 3), (('bluffer', 'station'), 2)]
+2026-12-02T17:02:14Z
