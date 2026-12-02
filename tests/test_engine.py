@@ -114,3 +114,36 @@ def test_a_showdown_result_names_each_shown_hand():
     assert made_hand(["Ah", "Kd"], ["As", "7c", "2d", "9h", "Js"]) == "a pair"
     assert made_hand(["Ah", "Kh"], ["2h", "7h", "9h", "Jc", "Js"]) == "a flush"
     assert made_hand(["3c", "4d"], ["As", "7c", "2d", "9h", "Js"]) == "high card"
+
+
+def test_a_challenge_table_deals_the_same_cards_whatever_the_player_does():
+    """Same deal seed, different heroes (one folds, one calls, one raises all in): every hand has the
+    same hole cards for every seat, the same deck order behind them, the same button and 100 BB stacks."""
+    def play(hero, restart_at=None):
+        table, seen = Table(["bluffer", "station", "loose"], deal_seed=99), []
+        for n in range(1, 13):
+            if n == restart_at:  # a server restart in the middle: restored from the saved snapshot
+                table = Table.restore(table.snapshot())
+            hand = table.start_hand()
+            seen.append((hand.button, dict(hand.hole), tuple(table.deck), tuple(hand.start_stacks.values())))
+            table.run_bots()
+            while table.actor == HUMAN:
+                legal = table.legal()
+                if hero == "raise" and legal["can_raise"]:
+                    table.act(HUMAN, "raise", legal["max_raise_to"])
+                elif hero == "fold" and legal["to_call"]:
+                    table.act(HUMAN, "fold")
+                else:
+                    table.act(HUMAN, "call" if legal["to_call"] else "check")
+                table.run_bots()
+            assert hand.result
+        return seen, [h.result["payoffs"][HUMAN] for h in table.history]
+
+    (fold, fold_won), (call, call_won), (shove, shove_won) = play("fold"), play("call"), play("raise")
+    assert fold == call == shove
+    assert all(stacks == (10000,) * 4 for _, _, _, stacks in fold)
+    assert len({tuple(fold_won), tuple(call_won), tuple(shove_won)}) == 3  # the play did differ
+    assert play("call", restart_at=7)[0] == call      # and a restore mid-challenge keeps the deals
+    assert play("call") == (call, call_won)            # the same hero repeats exactly, bots included
+    other = Table(["bluffer", "station", "loose"], deal_seed=100)
+    assert dict(other.start_hand().hole) != fold[0][1]

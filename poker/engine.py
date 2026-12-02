@@ -75,7 +75,11 @@ def position_names(n: int) -> list[str]:
 
 
 class Table:
-    def __init__(self, styles: list[str], seed: int | None = None, mystery: bool = False):
+    def __init__(self, styles: list[str], seed: int | None = None, mystery: bool = False,
+                 deal_seed: int | None = None):
+        """`deal_seed` makes a challenge table: hand n is dealt from a deck that depends only on
+        (deal_seed, n), everyone starts each hand with 100 BB, and the bots draw from their own
+        generator. So two players get the same cards in every hand, whatever either of them does."""
         if not 1 <= len(styles) <= 5:
             raise ValueError("A table has 1 to 5 bots.")
         for s in styles:
@@ -89,7 +93,9 @@ class Table:
             if not mystery and sum(1 for s in styles[:i - 1] if s == style):
                 name += f" {i + 1}"
             self.seats.append(Seat(name, style))
-        self.button = self.rng.randrange(len(self.seats))
+        self.deal_seed = deal_seed
+        self.bot_rng = self.rng  # a normal table: one generator for the deck and the bots
+        self.button = (random.Random(f"{deal_seed}:button") if deal_seed is not None else self.rng).randrange(len(self.seats))
         self.hand: HandRecord | None = None
         self.history: list[HandRecord] = []
         self.state = None
@@ -101,7 +107,7 @@ class Table:
         done = [h for h in self.history if h.result]
         played = bool(self.hand and self.hand.result)
         return {
-            "styles": [s.style for s in self.seats[1:]], "mystery": self.mystery,
+            "styles": [s.style for s in self.seats[1:]], "mystery": self.mystery, "deal_seed": self.deal_seed,
             "stacks": [s.stack for s in self.seats], "rebuys": [s.rebuys for s in self.seats],
             "button": (self.button + 1) % self.n if played else self.button,  # where the next hand's button goes
             "shove_hands": self.shove_hands,
@@ -111,7 +117,7 @@ class Table:
 
     @classmethod
     def restore(cls, doc: dict) -> "Table":
-        table = cls(doc["styles"], mystery=doc["mystery"])
+        table = cls(doc["styles"], mystery=doc["mystery"], deal_seed=doc.get("deal_seed"))
         for seat, stack, rebuys in zip(table.seats, doc["stacks"], doc["rebuys"]):
             seat.stack, seat.rebuys = stack, rebuys
         table.button, table.shove_hands = doc["button"], list(doc["shove_hands"])
@@ -139,8 +145,11 @@ class Table:
             raise RuntimeError("The current hand isn't finished.")
         if self.hand:
             self.button = (self.button + 1) % self.n
+        number = len(self.history) + 1
         for seat in self.seats:  # practice table: busted players rebuy for 100 BB
-            if seat.stack < BIG_BLIND:
+            if self.deal_seed is not None:
+                seat.stack = STARTING_BB * BIG_BLIND  # a challenge: the same stacks for everyone, every hand
+            elif seat.stack < BIG_BLIND:
                 seat.stack = STARTING_BB * BIG_BLIND
                 seat.rebuys += 1
         stacks = tuple(self.seats[self._seat_of(i)].stack for i in range(self.n))
@@ -149,7 +158,11 @@ class Table:
         )
         # We deal from our own shuffled deck (not pokerkit's) so a seeded table repeats exactly.
         self.deck = list(DECK)
-        self.rng.shuffle(self.deck)
+        if self.deal_seed is not None:  # this hand's cards and the bots' draws no longer depend on earlier play
+            random.Random(f"{self.deal_seed}:deal:{number}").shuffle(self.deck)
+            self.bot_rng = random.Random(f"{self.deal_seed}:bots:{number}")
+        else:
+            self.rng.shuffle(self.deck)
         while self.state.can_deal_hole():
             self.state.deal_hole(self.deck.pop())
         names = position_names(self.n)
@@ -263,7 +276,7 @@ class Table:
         sit = self.situation()
         s = strength(self.hand.hole[seat], tuple(self.hand.board))
         dist = bots.policy(style, s, sit)
-        r = self.rng.random()
+        r = self.bot_rng.random()
         if r < dist["fold"]:
             choice = "fold"
         elif r < dist["fold"] + dist["call"]:
