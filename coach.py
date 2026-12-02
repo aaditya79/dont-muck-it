@@ -52,7 +52,7 @@ from poker.spot import TABLES, Spot, describe
 MODEL = "vertex_ai/gemini-3.5-flash"
 FAST_MODEL = "vertex_ai/gemini-3.5-flash-lite"
 CLOSE_BB = 1.0                 # top two moves closer than this: a close spot
-CLOSE_EFFORT = "high"          # reasoning effort for close spots
+CLOSE_EFFORT = "medium"        # reasoning effort for close spots (live: high took 30.6 s, medium 16.1 s)
 MAX_TURNS = flow_guard.MAX_QUERIES + 4  # room for every allowed query, the limit notice, and the answer
 BACKOFF_SECONDS = (1, 4)       # waits before retrying the first model, then the other model gets one try
 _slots = asyncio.Semaphore(3)  # Vertex returns 429 under parallel load

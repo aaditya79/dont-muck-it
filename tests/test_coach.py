@@ -175,7 +175,7 @@ def clear_spot() -> spot.Spot:
 
 
 def close_spot() -> spot.Spot:
-    # A bluff where betting 5 BB (+9.78) and betting 10 BB (+9.70) are 0.08 BB apart.
+    # A bluff where going all in (+10) and betting 5 BB (+9.78) are 0.22 BB apart.
     return river_spot(("3d", "5h"), {"AQo": 1.0}, to_call=0, can_raise=True)
 
 
@@ -194,9 +194,9 @@ def test_a_close_spot_goes_to_the_strong_model_with_more_reasoning():
     assert route.kind == "close" and route.gap_bb < 1 and route.models == (coach.MODEL, coach.FAST_MODEL)
     result, (strong, fast) = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
     assert result.status == "passed" and fast.calls == []
-    assert {c["effort"] for c in strong.calls} == {"high"}
+    assert {c["effort"] for c in strong.calls} == {"medium"}
     record = result.record()
-    assert (record["route"], record["model"], record["effort"], record["gap_bb"]) == ("close", coach.MODEL, "high", route.gap_bb)
+    assert (record["route"], record["model"], record["effort"], record["gap_bb"]) == ("close", coach.MODEL, "medium", route.gap_bb)
 
 
 def test_model_errors_move_to_the_other_model():

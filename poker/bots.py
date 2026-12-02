@@ -8,6 +8,12 @@ would it fold to a raise?" without ever seeing the bot's real cards.
 """
 
 from dataclasses import dataclass
+from math import log2
+
+HEADS_UP_LIMP = 0.3    # with one opponent left and no raise yet, limp with far more hands than at a full table
+OVERBET = 0.85         # how far a 64x-pot bet moves a bot from its usual calling rule to the big-bet rule
+UNKNOWN_SHOVER = 0.10  # a player with no record is treated as moving all in with 10% of hands
+CALL_SHARE = 0.55      # against someone who shoves a share r of hands, call with the top 0.55 * r
 
 
 @dataclass(frozen=True)
@@ -48,6 +54,8 @@ class Situation:
     pot: int              # all chips in the middle, including bets this street
     raises_this_street: int
     can_raise: bool
+    opponents: int = 5        # other players still in the hand
+    shove_rate: float = 0.0   # how often the player who made this bet has moved all in, in earlier hands
 
 
 def policy(style: Style, s: float, sit: Situation) -> dict[str, float]:
@@ -66,7 +74,8 @@ def policy(style: Style, s: float, sit: Situation) -> dict[str, float]:
         # Nobody has raised yet (only the blinds are in).
         if s >= style.open_pct:
             return mix(1.0, 0.0)
-        if s >= style.limp_pct:
+        # Heads-up (or blind against blind) folding the small blind gives the pot away, so limp wider.
+        if s >= style.limp_pct * (HEADS_UP_LIMP if sit.opponents == 1 else 1.0):
             return mix(style.bluff, 1.0 - style.bluff)
         return mix(style.bluff * 0.5, 0.0)
 
@@ -76,13 +85,28 @@ def policy(style: Style, s: float, sit: Situation) -> dict[str, float]:
             return mix(0.85, 0.15)
         return mix(style.bluff, 1.0 - style.bluff)
 
-    price = sit.to_call / (sit.pot + sit.to_call)  # share of the final pot we put in
-    need = style.defend + style.price_slope * price
+    need = strength_needed(style, sit)
     if s >= max(style.value, need + 0.15):
         return mix(0.6, 0.4)
     if s >= need:
         return mix(0.0, 1.0)
-    return mix(style.bluff * 0.5, 0.0)
+    # Too weak to call: fold, or sometimes raise as a bluff. If raising isn't possible, fold.
+    return mix(style.bluff * 0.5, 0.0) if raise_ok else mix(0.0, 0.0)
+
+
+def strength_needed(style: Style, sit: Situation) -> float:
+    """How strong a hand has to be to call this bet."""
+    price = sit.to_call / (sit.pot + sit.to_call)  # share of the final pot we put in
+    need = style.defend + style.price_slope * price
+    # Price alone can't tell a pot-size bet from a 100 BB shove into 1.5 BB: it is 0.33 for one
+    # and 0.49 for the other. So for a bet bigger than the pot, the bot also asks who is betting.
+    # Against a player who rarely moves all in, only the best hands call. Against one who does it
+    # all the time, about half of all hands call, so shoving every hand loses.
+    size = sit.to_call / max(sit.pot - sit.to_call, 1)  # the bet in pots
+    if size > 1:
+        big_bet_need = 1 - CALL_SHARE * max(sit.shove_rate, UNKNOWN_SHOVER)
+        need += (big_bet_need - need) * OVERBET * min(1.0, log2(size) / 6)
+    return need
 
 
 def raise_to(style: Style, sit: Situation, current_max_bet: int, min_to: int, max_to: int) -> int:

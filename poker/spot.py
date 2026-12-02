@@ -125,6 +125,8 @@ class SpotInfo:
     raises_this_street: int
     opponents: list[Opponent]
     dead: list[int] = field(default_factory=list)  # chips paid by players who folded
+    hero_shove_rate: float = 0.0    # how often the player has moved all in before: bots call such a player wider
+    bettor_shove_rate: float = 0.0  # the same for whoever made the bet the player is facing
 
     @property
     def pot(self) -> int:
@@ -229,9 +231,14 @@ def fold_chance(info: SpotInfo, opp: Opponent, hand: Hand, add: int, level: int)
     owes = min(level - opp.bet, opp.stack)
     if owes <= 0:
         return 0.0
+    # The bot can raise only if it has chips left after calling and someone else has chips to call with.
+    someone_left = info.stack > add or any(o.stack > level - o.bet for o in info.opponents if o is not opp)
+    can_raise = opp.stack > owes and someone_left
     sit = bots.Situation(
         street=info.street, to_call=owes, pot=info.pot + add,
-        raises_this_street=info.raises_this_street + (level > info.max_bet), can_raise=True,
+        raises_this_street=info.raises_this_street + (level > info.max_bet), can_raise=can_raise,
+        opponents=len(info.opponents),  # the player, plus the other bots still in
+        shove_rate=info.hero_shove_rate if level > info.max_bet else info.bettor_shove_rate,
     )
     return bots.policy(bots.STYLES[opp.style], strength(hand, info.board), sit)["fold"]
 
@@ -513,6 +520,7 @@ def read_table(table: Table, assumed_styles: dict[int, str] | None = None) -> Sp
         raises_this_street=sum(1 for _, sit, kind in hand.decisions
                                if sit.street == table.street and kind == "raise"),
         opponents=opponents, dead=dead,
+        hero_shove_rate=table.shove_rate(HUMAN), bettor_shove_rate=table.shove_rate(table.bettor()),
     )
 
 

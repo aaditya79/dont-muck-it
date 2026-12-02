@@ -19,6 +19,7 @@ SMALL_BLIND, BIG_BLIND = 50, 100
 STARTING_BB = 100
 STREETS = ["preflop", "flop", "turn", "river"]
 HUMAN = 0
+SHOVE_PRIOR_HANDS = 8  # a player's shove rate starts as if they had played 8 hands without shoving
 
 _AUTOMATIONS = (
     Automation.ANTE_POSTING, Automation.BET_COLLECTION, Automation.BLIND_OR_STRADDLE_POSTING,
@@ -92,6 +93,7 @@ class Table:
         self.hand: HandRecord | None = None
         self.history: list[HandRecord] = []
         self.state = None
+        self.shove_hands = [0] * len(self.seats)  # finished hands in which each seat bet or raised all in
 
     # ---- seat <-> pokerkit index -------------------------------------------------
     @property
@@ -169,11 +171,24 @@ class Table:
         st = self.street
         return sum(1 for e in self.hand.events if e["street"] == st and e["action"] in ("bet", "raise"))
 
+    def shove_rate(self, seat: int | None) -> float:
+        """Share of earlier hands in which this seat moved all in with a bet or raise. Public information."""
+        if seat is None:
+            return 0.0
+        return self.shove_hands[seat] / (self.hand.number - 1 + SHOVE_PRIOR_HANDS)
+
+    def bettor(self) -> int | None:
+        """The seat that made the last bet or raise on this street."""
+        st = self.street
+        seats = [e["seat"] for e in self.hand.events if e["street"] == st and e["action"] in ("bet", "raise")]
+        return seats[-1] if seats else None
+
     def situation(self) -> bots.Situation:
         lg = self.legal()
         return bots.Situation(
             street=self.state.street_index, to_call=lg["to_call"], pot=self.pot(),
             raises_this_street=self._raises_this_street(), can_raise=lg["can_raise"],
+            opponents=self.n - len(self.hand.folded) - 1, shove_rate=self.shove_rate(self.bettor()),
         )
 
     def act(self, seat: int, action: str, amount: int | None = None) -> dict:
@@ -268,6 +283,8 @@ class Table:
         payoffs = {self._seat_of(i): int(st.payoffs[i]) for i in range(self.n)}
         for i in range(self.n):
             self.seats[self._seat_of(i)].stack = int(st.stacks[i])
+        for seat in {e["seat"] for e in self.hand.events if e.get("all_in") and e["action"] in ("bet", "raise")}:
+            self.shove_hands[seat] += 1
         live = [s for s in range(self.n) if s not in self.hand.folded]
         showdown = len(live) > 1
         self.hand.result = {

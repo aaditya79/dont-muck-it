@@ -77,20 +77,21 @@ def test_bluff_works_when_the_bot_folds():
     # We hold nothing (king high from the board). The tight bot holds AQ: ace high, which wins
     # a showdown but is far below the 0.55 strength it needs to call any bet.
     # With a hand that weak it folds unless it bluff-raises: fold chance = 1 - 0.03 / 2 = 98.5%.
+    # It can't raise an all-in, so it always folds to one.
     # The pot is 10 BB and we can never win at showdown, so:
     #   check          = 0
     #   bet 5 BB       = 0.985 x 10 - 0.015 x 5  = +9.78 BB
     #   bet 10 BB      = 0.985 x 10 - 0.015 x 10 = +9.70 BB
-    #   all in (95 BB) = 0.985 x 10 - 0.015 x 95 = +8.43 BB
+    #   all in (95 BB) = 1.0 x 10                 = +10 BB
     assert strength(("Ah", "Qd"), BOARD) < 0.55
     s = river_spot(("3d", "5h"), {"AQo": 1.0}, to_call=0, can_raise=True)
-    assert [r[0] for r in s.con.execute("SELECT fold_pct FROM fold_chance").fetchall()] == [98.5] * 3
+    assert [r[0] for r in s.con.execute("SELECT fold_pct FROM fold_chance").fetchall()] == [98.5, 98.5, 100.0]
     assert action(s, "check")["ev_bb"] == 0.0
     assert action(s, "raise", "half pot")["ev_bb"] == pytest.approx(9.78, abs=0.1)
     assert action(s, "raise", "pot")["ev_bb"] == pytest.approx(9.70, abs=0.15)
-    assert action(s, "raise", "all in")["ev_bb"] == pytest.approx(8.43, abs=0.6)
+    assert action(s, "raise", "all in")["ev_bb"] == 10.0
     assert s.best["move"] == "raise" and not s.is_best("check")
-    assert s.grade("check").bb_lost == pytest.approx(9.78, abs=0.1)
+    assert s.grade("check").bb_lost == 10.0
 
 
 def test_equity_when_called_is_not_equity_against_the_whole_range():
@@ -102,8 +103,10 @@ def test_equity_when_called_is_not_equity_against_the_whole_range():
     s = river_spot(("Qs", "Qh"), {"AA": 0.5, "AQo": 0.5}, to_call=0, can_raise=True)
     assert s.con.execute("SELECT equity_pct FROM spot").fetchone()[0] == pytest.approx(50, abs=2.5)
     assert action(s, "check")["equity_when_called"] == pytest.approx(50, abs=2.5)  # nobody can fold to a check
-    for size in ("half pot", "pot", "all in"):
+    for size in ("half pot", "pot"):
         assert action(s, "raise", size)["equity_when_called"] == pytest.approx(1.5, abs=1.0)
+    # AQ can't bluff-raise an all-in, so only AA stays in.
+    assert action(s, "raise", "all in")["equity_when_called"] == 0.0
     # Betting 5 BB: 0.4925 x 10 (AQ folds) + 0.0075 x 15 (AQ stays, we win) - 0.5 x 5 (AA) = +2.54 BB.
     # Checking: 50% x 10 = +5 BB. The bet only folds out the hands we beat, so check is best.
     assert action(s, "raise", "half pot")["ev_bb"] == pytest.approx(2.54, abs=0.4)

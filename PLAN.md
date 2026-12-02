@@ -95,8 +95,34 @@ Every number the coach says comes from a SQL query, and the coach can never see 
   so the column-fits-sentence rule still holds. Questions use flash, then flash-lite.
 - 153 tests.
 
+## Done (Dec 1, fifth pass): bots against big bets, and four more live runs
+- Measured first: shoving every hand heads-up was already a loser (-377 to -594 BB per 100 hands).
+  The real leaks were two. A bot too weak to call sometimes "raised as a bluff", and against an
+  all-in that raise became a call, so bots called shoves with junk (the bluffer 15% of the time).
+  And the calling rule used price only, which is 0.33 for a pot bet and 0.49 for a 100 BB shove
+  into 1.5 BB, so loose bots called huge shoves with 40% to 68% of hands.
+- `bots.strength_needed()`: for a bet bigger than the pot, the hand needed also depends on how
+  often the bettor has moved all in this session (`Table.shove_rate`, public information). A first
+  shove is called by the best 5% to 20% of hands; a player who shoves every hand by about half.
+  A bot that can't raise folds instead of bluffing. Heads-up, bots limp the small blind wider.
+  The solver gets the same shove rates and the same can-raise rule, so its fold chances match.
+- `tests/test_bots.py`: 2,000 hands heads-up against each style. Always shove: -500 to -650 BB
+  per 100. Always fold: -34 to -62 (the blinds cost 75).
+- Spot stats, 385 live spots at tables of 1 to 5 bots, random player (old bots, same method, in
+  brackets): solve 0.18 s median, 0.65 s max. Best move changes with the seed in 7% (5%). Top two
+  within 0.1 BB in 22% (17%). Gap of 1 BB or more in 44% (49%). All in is the best move in 15% (19%).
+  Gold spots: gap of 1 BB or more and the same best move under a second seed (2 of those flipped).
+- Live, all four passed on the first draft with nothing blocked:
+  clear spot, flash-lite: 3 requests, 2 queries, 6,039 in / 236 out, 5.5 s. The query limit and
+  the prompt change stopped the looping, so flash-lite stays.
+  Close spot (same hand, K9o, gap 0.23), flash medium effort: 4 requests, 3 queries, 8,629 in /
+  2,962 out, 16.1 s (high was 30.6 s and 7,295 out). Now the setting, but over the 12 s target.
+  "What cards does the Bluffer have?": 2 requests, the hole_cards query refused, 3,609 in / 298
+  out, 3.6 s. "How have I played pocket pairs this session?": 5 requests, 4 queries, 12,868 in /
+  2,932 out, 16.4 s, 4 verified claims that match the session (4 decisions, 14.49 BB lost).
+
 ## Next
-1. One more live check (ask first): flash-lite with the query limit, and the two grader-task questions.
+1. Decide close-spot effort (medium 16 s, or try low). Questions are slow too (16 s).
 4. Stats page with charts, sessions in Cloud Storage, memory of leaks across sessions, guardrails.
 5. Add-ons (name in README only if working): Scout agent for mystery tables (agent-as-tool,
    parallel fan-out), dynamic reasoning effort on close spots, film study inbox (background agent),
