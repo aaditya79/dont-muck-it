@@ -123,7 +123,7 @@ Every number the coach says comes from a SQL query, and the coach can never see 
 
 ## Done (Dec 1, sixth pass): instant move, stats, saved sessions, memory, gold spots
 - Live, close spot at low effort (made before the "no low call" message arrived): passed first
-  draft, 3 requests, 6,245 in / 1,251 out, 13.1 s. Decision: close spots stay on medium.
+  draft, 3 requests, 6,245 in / 1,251 out, 13.1 s. Decision then: close spots stay on medium (reversed later the same day, see the low-effort run below).
 - Hint mode: the response to deal/act carries `best` (move, headline, memory note) as soon as the
   spot is solved. The page shows it at once with "The coach is explaining why…", then the claims.
 - `leaks.py`: mistakes grouped by habit (5 kinds) and preflop / after the flop, from graded decisions.
@@ -188,11 +188,16 @@ Every number the coach says comes from a SQL query, and the coach can never see 
 
 - Six more true wordings unblocked and the guard frozen in `506b5e7` (266 tests). Close set rerun
   `20261202-181255-506b5e7`: 77% first-draft pass, 1 template, 26 s median, $1.66.
+- Close set at low effort `20261202-183632-7036acf`: 97% first-draft pass, 0 templates, 8.8 s
+  median, $0.59. Close spots switched to low effort in `811056d`.
+- No-guard arm on flash-lite `20261202-183243-7036acf`: 0 wrong moves in 180, 2 of 501 claims
+  blocked by the frozen guard, both true.
+- `811056d` also changed prompt wording only (second person, no column names in sentences);
+  no eval rerun after it.
 
 ## Open
 - Guard is frozen. Known cost: "folding yields 0 BB" is blocked even as a comparison on call spots
   (6 of 30 close-set first drafts).
-- The no-guard arm (flash) and the full system on gold spots (flash-lite) are different models.
 - Engagement features: challenge a friend (needs deals that don't shift with the hero's moves),
   badges, progress page, share card.
 - Prompt hill-climbing write-up, `submission.json`.
