@@ -121,9 +121,30 @@ Every number the coach says comes from a SQL query, and the coach can never see 
   out, 3.6 s. "How have I played pocket pairs this session?": 5 requests, 4 queries, 12,868 in /
   2,932 out, 16.4 s, 4 verified claims that match the session (4 decisions, 14.49 BB lost).
 
+## Done (Dec 1, sixth pass): instant move, stats, saved sessions, memory, gold spots
+- Live, close spot at low effort (made before the "no low call" message arrived): passed first
+  draft, 3 requests, 6,245 in / 1,251 out, 13.1 s. Decision: close spots stay on medium.
+- Hint mode: the response to deal/act carries `best` (move, headline, memory note) as soon as the
+  spot is solved. The page shows it at once with "The coach is explaining why…", then the claims.
+- `leaks.py`: mistakes grouped by habit (5 kinds) and preflop / after the flop, from graded decisions.
+- `storage.py`: `SESSIONS_BUCKET` set -> Cloud Storage, else a local folder (`SESSIONS_DIR`, default
+  `.sessions/`). Saved after every hand: `sessions/{sid}.json` (restores the table between hands,
+  shove counts included) and `players/{player}/{sid}.json` (that session's leaks).
+- Memory: the browser keeps a random player ID. A new table loads that player's earlier leaks into
+  the `leaks` table. Code decides when a leak fits the spot (hint) or was just repeated (review),
+  writes the note the player sees, and tells the coach it may cite `leaks.bb_lost`.
+- Stats: `GET /stats` runs SQL on `history`; the page draws a running-total line and two bar charts.
+- Questions prompt now asks for one aggregate query. Not checked live yet.
+- `docs/solver_check.md`: best-move player wins +121 to +512 BB per 100 against all five styles.
+- `evals/gold.py` + `evals/gold_spots.json`: 60 spots, 12 per table size. Each is a recipe (bots,
+  seed, the player's earlier moves) that replays the whole session, so shove counts and stacks are
+  reproduced, and `expect` is checked on replay. Kept only if gap >= 1 BB and a second seed agrees.
+  Best move: 20 all in, 13 call, 11 fold, 8 check, 8 raise (all in is over-sampled: report by kind).
+- `evals/run.py`: arms `alone`, `text2sql` (no guard), `full`. Calls nothing without `--live`.
+- 204 tests.
+
 ## Next
-1. Decide close-spot effort (medium 16 s, or try low). Questions are slow too (16 s).
-4. Stats page with charts, sessions in Cloud Storage, memory of leaks across sessions, guardrails.
+1. Ask, then run the evals live: 60 spots x 3 arms (about 60 + 240 + 240 model requests).
 5. Add-ons (name in README only if working): Scout agent for mystery tables (agent-as-tool,
    parallel fan-out), dynamic reasoning effort on close spots, film study inbox (background agent),
    coach prompt hill-climbing, online evals, own MCP server, rulebook hybrid search.
