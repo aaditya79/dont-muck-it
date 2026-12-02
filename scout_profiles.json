@@ -1,0 +1,187 @@
+{
+ "1": {
+  "tight": {
+   "played_pct": 46.1,
+   "raised_pct": 15.9,
+   "bet_pct": 19.0,
+   "folded_to_bet_pct": 60.3,
+   "raised_bet_pct": 11.2
+  },
+  "loose": {
+   "played_pct": 66.0,
+   "raised_pct": 45.4,
+   "bet_pct": 28.3,
+   "folded_to_bet_pct": 34.0,
+   "raised_bet_pct": 20.1
+  },
+  "bluffer": {
+   "played_pct": 67.8,
+   "raised_pct": 51.9,
+   "bet_pct": 47.9,
+   "folded_to_bet_pct": 35.7,
+   "raised_bet_pct": 19.1
+  },
+  "station": {
+   "played_pct": 62.0,
+   "raised_pct": 26.6,
+   "bet_pct": 11.7,
+   "folded_to_bet_pct": 16.5,
+   "raised_bet_pct": 8.7
+  },
+  "balanced": {
+   "played_pct": 51.6,
+   "raised_pct": 29.0,
+   "bet_pct": 28.8,
+   "folded_to_bet_pct": 50.3,
+   "raised_bet_pct": 17.1
+  }
+ },
+ "2": {
+  "tight": {
+   "played_pct": 29.7,
+   "raised_pct": 16.9,
+   "bet_pct": 25.0,
+   "folded_to_bet_pct": 61.7,
+   "raised_bet_pct": 8.6
+  },
+  "loose": {
+   "played_pct": 63.8,
+   "raised_pct": 44.0,
+   "bet_pct": 29.6,
+   "folded_to_bet_pct": 32.2,
+   "raised_bet_pct": 15.4
+  },
+  "bluffer": {
+   "played_pct": 56.0,
+   "raised_pct": 45.7,
+   "bet_pct": 48.9,
+   "folded_to_bet_pct": 31.5,
+   "raised_bet_pct": 21.1
+  },
+  "station": {
+   "played_pct": 68.3,
+   "raised_pct": 23.9,
+   "bet_pct": 12.4,
+   "folded_to_bet_pct": 12.9,
+   "raised_bet_pct": 7.4
+  },
+  "balanced": {
+   "played_pct": 37.5,
+   "raised_pct": 29.5,
+   "bet_pct": 33.1,
+   "folded_to_bet_pct": 39.2,
+   "raised_bet_pct": 18.2
+  }
+ },
+ "3": {
+  "tight": {
+   "played_pct": 23.6,
+   "raised_pct": 14.9,
+   "bet_pct": 26.3,
+   "folded_to_bet_pct": 53.3,
+   "raised_bet_pct": 9.6
+  },
+  "loose": {
+   "played_pct": 60.6,
+   "raised_pct": 40.4,
+   "bet_pct": 31.4,
+   "folded_to_bet_pct": 31.7,
+   "raised_bet_pct": 14.0
+  },
+  "bluffer": {
+   "played_pct": 54.2,
+   "raised_pct": 42.2,
+   "bet_pct": 48.2,
+   "folded_to_bet_pct": 31.2,
+   "raised_bet_pct": 20.4
+  },
+  "station": {
+   "played_pct": 70.0,
+   "raised_pct": 21.2,
+   "bet_pct": 11.5,
+   "folded_to_bet_pct": 13.7,
+   "raised_bet_pct": 5.0
+  },
+  "balanced": {
+   "played_pct": 37.1,
+   "raised_pct": 27.2,
+   "bet_pct": 34.2,
+   "folded_to_bet_pct": 39.1,
+   "raised_bet_pct": 16.3
+  }
+ },
+ "4": {
+  "tight": {
+   "played_pct": 22.6,
+   "raised_pct": 13.6,
+   "bet_pct": 30.3,
+   "folded_to_bet_pct": 50.9,
+   "raised_bet_pct": 11.2
+  },
+  "loose": {
+   "played_pct": 58.9,
+   "raised_pct": 37.8,
+   "bet_pct": 32.0,
+   "folded_to_bet_pct": 29.3,
+   "raised_bet_pct": 13.5
+  },
+  "bluffer": {
+   "played_pct": 52.6,
+   "raised_pct": 39.8,
+   "bet_pct": 49.6,
+   "folded_to_bet_pct": 32.0,
+   "raised_bet_pct": 19.6
+  },
+  "station": {
+   "played_pct": 70.2,
+   "raised_pct": 18.1,
+   "bet_pct": 12.6,
+   "folded_to_bet_pct": 13.2,
+   "raised_bet_pct": 5.2
+  },
+  "balanced": {
+   "played_pct": 37.2,
+   "raised_pct": 24.2,
+   "bet_pct": 35.1,
+   "folded_to_bet_pct": 38.0,
+   "raised_bet_pct": 14.0
+  }
+ },
+ "5": {
+  "tight": {
+   "played_pct": 24.4,
+   "raised_pct": 14.3,
+   "bet_pct": 31.9,
+   "folded_to_bet_pct": 47.4,
+   "raised_bet_pct": 10.5
+  },
+  "loose": {
+   "played_pct": 58.4,
+   "raised_pct": 36.6,
+   "bet_pct": 32.4,
+   "folded_to_bet_pct": 26.8,
+   "raised_bet_pct": 12.0
+  },
+  "bluffer": {
+   "played_pct": 51.8,
+   "raised_pct": 36.8,
+   "bet_pct": 51.4,
+   "folded_to_bet_pct": 29.1,
+   "raised_bet_pct": 18.0
+  },
+  "station": {
+   "played_pct": 68.9,
+   "raised_pct": 15.6,
+   "bet_pct": 12.3,
+   "folded_to_bet_pct": 11.6,
+   "raised_bet_pct": 4.7
+  },
+  "balanced": {
+   "played_pct": 36.9,
+   "raised_pct": 22.8,
+   "bet_pct": 35.2,
+   "folded_to_bet_pct": 40.2,
+   "raised_bet_pct": 13.3
+  }
+ }
+}

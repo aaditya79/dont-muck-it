@@ -31,7 +31,8 @@ def test_counts_come_from_public_moves_and_tell_the_styles_apart():
     table = played(["tight", "station"], 120)
     tight, station = scout.stats(table)
     assert (tight["seat"], tight["opponent"], tight["hands"]) == (1, "Seat 2", 120)
-    assert set(tight) == {"seat", "opponent", "hands", "played_pct", "raised_pct", "bet_pct", "folded_to_bet_pct"}
+    assert set(tight) == {"seat", "opponent", "hands", "played_pct", "raised_pct", "bet_pct", "folded_to_bet_pct",
+                          "raised_bet_pct"}
     assert tight["played_pct"] < 35 < 60 < station["played_pct"]  # the station plays most hands
     assert 0 <= tight["folded_to_bet_pct"] <= 100 and 0 <= station["bet_pct"] <= 100
     # Hand-check one count against the move log.
@@ -157,3 +158,22 @@ def test_the_server_scouts_mystery_tables_in_the_background(monkeypatch):
             while data["view"]["legal"]:
                 data = client.post(f"/api/table/{sid2}/act", json={"action": "fold"}).json()
         assert made == [] and server._sessions[sid2].reads == {}
+
+
+def test_the_scout_is_told_each_styles_usual_counts_for_this_table_size():
+    heads_up, full = scout.instructions(1), scout.instructions(5)
+    assert "a table with 1 bot " in heads_up and "a table with 5 bots " in full
+    usual = scout.PROFILES["5"]["station"]
+    assert f"- station: played_pct {usual['played_pct']:g}, raised_pct {usual['raised_pct']:g}" in full
+    assert f"folded_to_bet_pct {usual['folded_to_bet_pct']:g}, raised_bet_pct {usual['raised_bet_pct']:g}" in full
+    # Heads-up everyone plays more hands, which is why one fixed table of numbers would mislead.
+    assert scout.PROFILES["1"]["tight"]["played_pct"] > scout.PROFILES["5"]["tight"]["played_pct"] + 15
+
+
+def test_the_code_yardstick_names_the_nearest_style():
+    for n in ("1", "3", "5"):
+        for style, usual in scout.PROFILES[n].items():
+            assert scout.closest(dict(usual), int(n)) == style
+    # Counts that haven't come up yet are left out of the comparison.
+    row = dict(scout.PROFILES["3"]["station"], bet_pct=None, raised_bet_pct=None)
+    assert scout.closest(row, 3) == "station"
