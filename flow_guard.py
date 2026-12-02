@@ -292,11 +292,30 @@ _PRICE_WORDS = (rf"\b(?:needs?|requires?)\b{_SAME_SENTENCE}\bto (?:call|continue
                 r"|\bequity (?:needed|required)\b|\b(?:needed|required) equity\b")
 # The player's actual chance to win, as opposed to the equity a call needs.
 _ACTUAL_EQUITY = re.compile(r"\byou(?:r| have| win)\b[^;]{0,12}?\b(?:equity|chance)\b(?! (?:needed|required))|\byou win\b|\bwins?\b|"
-                            r"\bchance (?:to win|of winning)\b|\b(?:your|our|my|the hand's) equity\b(?! (?:needed|required))|\bequity (?:is|of your)\b",
+                            r"\b(?:chance|chances|odds|likelihood|probability) (?:to win|of winning)\b|\b(?:your|our|my|the hand's) equity\b(?! (?:needed|required))|\bequity (?:is|of your)\b",
                             re.IGNORECASE)
-_PRICE = re.compile(r"\bpot odds\b|\bprice\b|\bbreak[- ]even\b|" + _PRICE_WORDS, re.IGNORECASE)
+_PRICE = re.compile(r"\bpot odds\b|\bpot (?:offers|gives|is offering|lays)\b[^.;]{0,10}?\bodds\b|\bprice\b|\bbreak[- ]even\b|\bneeds\b|" + _PRICE_WORDS, re.IGNORECASE)
+_QUOTED_RULE = re.compile(r"\ball[- ]in (?:is recommended )?only (?:if|when)[^.;)]*", re.IGNORECASE)  # the all-in rule, quoted as background
 _CONTRAST = re.compile(r"\b(?:but|while|whereas|versus|vs|and|so|which is|compared (?:with|to)|below|above|under|over|"
                        r"(?:less|more|lower|higher|greater) than)\b|[,;:]", re.IGNORECASE)
+
+
+# The player's own fold ("the best move is to fold", "making a fold the correct play") is not an opponent folding.
+_OWN_FOLD = re.compile(r"\b(?:a|the|correct|best|recommended|is to|should|you|we|i) fold\b|\bfold(?:ing)? is\b", re.IGNORECASE)
+# "requires you to win 24% of the time" is the price of a call, not how often the player does win.
+_MUST_WIN = re.compile(rf"\b(?:needs?|requires?|must|have to|has to)\b{_SAME_SENTENCE}\bwin\b", re.IGNORECASE)
+_FOLDS_SHARE_OF_RANGE = re.compile(rf"\bfold(?:s|ed)?\b(?:[^.;]|\.\d){{0,20}}?{_PCT}\s+of (?:his|her|their|its|the|\w+'s) range\b", re.IGNORECASE)
+
+
+def meanings_said(text: str) -> list["Meaning"]:
+    """The meanings a sentence carries, after setting aside wordings that only look like one."""
+    text = _OWN_FOLD.sub(" ", _QUOTED_RULE.sub(" ", text))
+    said = {m.name: m for m in MEANINGS if m.pattern.search(text)}
+    if "when called" in said and "chance to win" not in said:
+        del said["when called"]      # "we will get called often" says nothing about the chance to win
+    if "share of range" in said and "fold chance" in said and _FOLDS_SHARE_OF_RANGE.search(text):
+        del said["share of range"]   # "folds 72.6% of his range" is how often he folds
+    return list(said.values())
 
 
 def price_against_equity(text: str, row: dict, key: str) -> bool:
@@ -309,6 +328,7 @@ def price_against_equity(text: str, row: dict, key: str) -> bool:
     """
     if key not in ("spot.pot_odds_pct", "spot.equity_pct"):
         return False
+    text = _MUST_WIN.sub(" needs ", _QUOTED_RULE.sub(" ", text))
     if not _ACTUAL_EQUITY.search(text):  # equity only as what the call needs
         return key == "spot.pot_odds_pct"
     equity, price = row.get("equity_pct"), row.get("pot_odds_pct")
@@ -323,6 +343,8 @@ def price_against_equity(text: str, row: dict, key: str) -> bool:
             and any(has(p, price) and (same or not has(p, equity)) for p in cost))
 
 
+# Frozen on Dec 2, 2026 after the hand checks of runs 20261202-173558-9df1d43 and 20261202-173957-9df1d43:
+# the rules below and the wording exceptions above are what the reported numbers were measured with.
 MEANINGS = [
     _meaning("when called",
              r"\b(?:if|when|once) (?!you\b|i\b|we\b)[\w' ]{1,30}? calls?\b|\b(?:is|are|get|gets|if|when) called\b",
@@ -333,11 +355,11 @@ MEANINGS = [
              "fold_chance.fold_pct scouting.folded_to_bet_pct",
              "how often an opponent will fold to this move: only fold_chance.fold_pct. "
              "How often they have folded to bets so far this session: scouting.folded_to_bet_pct."),
-    _meaning("pot odds", r"\bpot odds\b|\bprice\b|\bbreak[- ]even\b|" + _PRICE_WORDS, "spot.pot_odds_pct",
+    _meaning("pot odds", r"\bpot odds\b|\bpot (?:offers|gives|is offering|lays)\b[^.;]{0,10}?\bodds\b|\bprice\b|\bbreak[- ]even\b|" + _PRICE_WORDS, "spot.pot_odds_pct",
              '"pot odds", "price", "break even", or the equity a call needs ("need 29% to call"): only '
              "spot.pot_odds_pct."),
     _meaning("chance to win",
-             rf"\bequity\b|\bchance (?:to win|of winning)\b|\bwins?\b.*?{_PCT}|{_PCT}.*?\bwins?\b",
+             rf"\bequity\b|\b(?:chance|chances|odds|likelihood|probability) (?:to win|of winning)\b|\bwins?\b.*?{_PCT}|{_PCT}.*?\bwins?\b",
              "spot.equity_pct equity.equity_pct actions.equity_when_called",
              "equity or chance to win: spot.equity_pct, equity.equity_pct, or actions.equity_when_called."),
     _meaning("expected gain", r"\b(?:gains?|earns?|expected (?:gain|value)|ev)\b", "actions.ev_bb",
@@ -405,7 +427,7 @@ def check_claim(ledger: Ledger, c: Claim, aggregates_ok: bool = False) -> list[t
     elif not any(matches(t, float(cell)) for t in _NUMBER.findall(text)):
         problems.append(("invented_number", f"The sentence does not state the cell's value {cell:g}."))
 
-    said = [m for m in MEANINGS if m.pattern.search(c.text)]
+    said = meanings_said(c.text)
     if {m.name for m in said} == {"pot odds", "chance to win"} and price_against_equity(c.text, row, key):
         said = []  # the price of a call set against equity: checked above, more exactly than by column
     fits = frozenset.intersection(*(m.columns for m in said)) if said else sources

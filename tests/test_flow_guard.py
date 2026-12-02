@@ -617,3 +617,32 @@ def test_rule_constants_can_be_mentioned_and_cited():
     assert _reasons(s, ledger, "All in is recommended only when it leads by 3 BB or more.", 3.0, "value", "rules", "q3.r1") == []
     assert _reasons(s, ledger, "All in is recommended only when it leads by 10 BB or more.", 10.0, "value", "rules", "q3.r1") == ["invented_number"]
     assert {r["name"]: r["value"] for r in ledger.queries[2].rows} == {"all_in_margin": 3.0, "tie": 0.1}
+
+
+def test_true_sentences_the_guard_used_to_block_on_wording():
+    """Each is a sentence the live coach wrote on Dec 2 (numbers swapped for this spot's) that was
+    true, cited the right cell, and was blocked. The last rule change before the guard was frozen."""
+    s, ledger, here, moves = _facing_a_bet()
+    ledger.run("SELECT * FROM fold_chance")
+    equity, price = here["equity_pct"], here["pot_odds_pct"]
+    for text in (f"A call needs {price:g}% equity to break even, making a fold the correct play.",
+                 f"A call requires you to win {price:g}% of the time to break even.",
+                 f"Calling needs {price:g}% pot odds to break even against these bots, assuming no more betting (all in only if it wins by 3 BB or more).",
+                 f"The pot offers odds of {price:g}%, which is above your equity of {equity:g}%."):
+        assert _reasons(s, ledger, text, price, "pot_odds_pct") == [], text
+    assert _reasons(s, ledger, f"The recommended move is to fold, as our chance to win is only {equity:g}%.", equity, "equity_pct") == []
+    assert _reasons(s, ledger, f"The odds of winning are {price:g}%.", price, "pot_odds_pct") == ["wrong_column"]
+    assert _reasons(s, ledger, f"You win {price:g}% of the time, so you must call.", price, "pot_odds_pct") == ["wrong_column"]
+    s = river_spot(("3d", "5h"), {"AQo": 1.0}, to_call=0, can_raise=True)  # a spot where a bet can make them fold
+    ledger = Ledger(s.con)
+    for sql in ("SELECT * FROM actions ORDER BY rank", "SELECT * FROM spot", "SELECT * FROM fold_chance"):
+        ledger.run(sql)
+    fold, equity, price = ledger.queries[2].rows[0], ledger.queries[1].rows[0]["equity_pct"], 33.3
+    for text in (f"Against this bet, {fold['opponent']} will fold {fold['fold_pct']:g}% of his range.",
+                 f"If we raise, {fold['opponent']} is expected to fold only {fold['fold_pct']:g}% of the time, meaning we will get called very often."):
+        assert _reasons(s, ledger, text, fold["fold_pct"], "fold_pct", "fold_chance", "q3.r1") == [], text
+    # what these rules are for is still blocked
+    assert _reasons(s, ledger, f"They fold {equity:g}% of the time.", equity, "equity_pct") == ["wrong_column"]
+    assert _reasons(s, ledger, f"You should fold: they fold {equity:g}% of the time.", equity, "equity_pct") == ["wrong_column"]
+    assert _reasons(s, ledger, f"When we get called, we win {equity:g}% of the time.", equity, "equity_pct") == ["wrong_column"]
+    assert _reasons(s, ledger, f"{fold['opponent']}'s calling hands are {fold['fold_pct']:g}% of his range.", fold["fold_pct"], "fold_pct", "fold_chance", "q3.r1") == ["wrong_column"]
