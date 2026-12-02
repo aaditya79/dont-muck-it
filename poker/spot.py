@@ -89,6 +89,14 @@ TABLES = {
         "The player's costly habits in EARLIER sessions, found by code, costliest first. Empty for a new "
         "player. decisions is how many times it happened and bb_lost is the total it cost.",
     ),
+    "scouting": (
+        "seat INT, opponent TEXT, hands INT, played_pct DOUBLE, raised_pct DOUBLE, bet_pct DOUBLE, "
+        "folded_to_bet_pct DOUBLE, read TEXT",
+        "One row per opponent, counted by code from their public moves this session. played_pct: hands "
+        "they chose to play before the flop. raised_pct: hands they raised before the flop. bet_pct: how "
+        "often they bet when checked to after the flop. folded_to_bet_pct: how often they folded to a bet "
+        "after the flop. read is the Scout agent's guess at their style (a judgment, not a fact; NULL if none).",
+    ),
     "hole_cards": (
         "seat INT, name TEXT, card1 TEXT, card2 TEXT",
         "The bots' real cards in the current hand. BLOCKED: the coach may never read this table.",
@@ -465,10 +473,11 @@ def write_rows(con: duckdb.DuckDBPyConnection, table: str, rows: list[dict]) -> 
 
 
 def write_session(con: duckdb.DuckDBPyConnection, table: Table, decisions: list[Decision],
-                  memory: list[dict] = ()) -> None:
+                  memory: list[dict] = (), scouting: list[dict] = ()) -> None:
     """Fill the tables that don't depend on the spot: history, showdowns, leaks from earlier
-    sessions (`memory`), and the blocked hole_cards."""
+    sessions (`memory`), the opponents' move counts (`scouting`), and the blocked hole_cards."""
     write_rows(con, "leaks", list(memory))
+    write_rows(con, "scouting", list(scouting))
     results = {h.number: h.result for h in table.history if h.result}
     write_rows(con, "history", [
         {**vars(d), "hand_result_bb": bb(results[d.hand]["payoffs"][HUMAN]) if d.hand in results else None}
@@ -484,10 +493,11 @@ def write_session(con: duckdb.DuckDBPyConnection, table: Table, decisions: list[
     ])
 
 
-def session_database(table: Table, decisions: list[Decision], memory: list[dict] = ()) -> duckdb.DuckDBPyConnection:
+def session_database(table: Table, decisions: list[Decision], memory: list[dict] = (),
+                     scouting: list[dict] = ()) -> duckdb.DuckDBPyConnection:
     """For questions asked when there is no decision to solve: the session tables only."""
     con = new_database()
-    write_session(con, table, decisions, memory)
+    write_session(con, table, decisions, memory, scouting)
     return con
 
 
@@ -532,8 +542,13 @@ def read_table(table: Table, assumed_styles: dict[int, str] | None = None) -> Sp
     )
 
 
-def build(table: Table, decisions: list[Decision] = (), samples: int = SAMPLES, memory: list[dict] = ()) -> Spot:
-    """Solve the human's current decision and fill every table, history and memory included."""
-    spot = Spot(read_table(table), samples=samples)
-    write_session(spot.con, table, list(decisions), memory)
+def build(table: Table, decisions: list[Decision] = (), samples: int = SAMPLES, memory: list[dict] = (),
+          scouting: list[dict] = ()) -> Spot:
+    """Solve the human's current decision and fill every table, history and memory included.
+
+    At a mystery table the Scout's reads (`scouting` rows with a `read`) replace the assumed style.
+    """
+    reads = {r["seat"]: r["read"] for r in scouting if r.get("read")}
+    spot = Spot(read_table(table, reads), samples=samples)
+    write_session(spot.con, table, list(decisions), memory, scouting)
     return spot

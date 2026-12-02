@@ -285,8 +285,10 @@ MEANINGS = [
              "actions.equity_when_called",
              '"if they call" or "when called": only actions.equity_when_called. '
              "spot.equity_pct is against their whole range, not the hands that call."),
-    _meaning("fold chance", rf"\bfolds?\b.*?{_PCT}|{_PCT}.*?\bfolds?\b", "fold_chance.fold_pct",
-             "how often an opponent folds: only fold_chance.fold_pct."),
+    _meaning("fold chance", rf"\bfold(?:s|ed)?\b.*?{_PCT}|{_PCT}.*?\bfold(?:s|ed)?\b",
+             "fold_chance.fold_pct scouting.folded_to_bet_pct",
+             "how often an opponent will fold to this move: only fold_chance.fold_pct. "
+             "How often they have folded to bets so far this session: scouting.folded_to_bet_pct."),
     _meaning("pot odds", r"\bpot odds\b|\bprice\b|\bbreak[- ]even\b", "spot.pot_odds_pct",
              '"pot odds", "price", or "break even": only spot.pot_odds_pct.'),
     _meaning("chance to win",

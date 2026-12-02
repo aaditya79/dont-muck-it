@@ -328,7 +328,9 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
 const $ = (id) => document.getElementById(id);
 const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
 const STEP_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 120 : 550;
-let STYLES = [], sid = null, mode = "hint", view = null, busy = false, said = {};
+let STYLES = [], sid = null, mode = "hint", view = null, busy = false, said = {}, reads = {};
+// At a mystery table a second agent, the Scout, guesses each bot's style from its public moves.
+const setReads = (data) => { reads = Object.fromEntries((data.reads || []).map((r) => [r.seat, r])); };
 
 const bb = (chips) => {
   const v = chips / (view ? view.big_blind : 100);
@@ -372,7 +374,7 @@ function renderOpponents() {
 }
 
 async function startGame(data) {
-  sid = data.session_id; mode = data.mode; view = data.view;
+  sid = data.session_id; mode = data.mode; view = data.view; setReads(data);
   localStorage.setItem("dmi_session", sid);
   localStorage.setItem("dmi_player", data.player_id);  // lets the coach remember this browser's earlier sessions
   $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
@@ -445,11 +447,13 @@ function render() {
     const cards = document.createElement("div"); cards.className = "cards";
     const inHand = view.hand > 0 && !s.folded && (view.street !== "over" || s.cards);
     if (inHand) (s.cards || [null, null]).forEach((c) => cards.append(cardEl(c)));
-    const sub = [s.position, s.style].filter(Boolean).join(", ");
+    const read = reads[s.seat];
+    const sub = [s.position, s.style || (read && `Scout: ${read.style}?`)].filter(Boolean).join(", ");
     el.innerHTML = `${said[s.seat] ? `<div class="said">${said[s.seat]}</div>` : ""}`;
     el.append(cards);
     const plate = document.createElement("div"); plate.className = "plate";
     plate.innerHTML = `<div class="who">${s.name}</div><div class="meta">${bb(s.stack)}${sub ? " · " + sub : ""}</div>`;
+    if (read && !s.style) plate.title = "The Scout's read, from this bot's public moves" + (read.reason ? ": " + read.reason : ".");
     el.append(plate); wrap.append(el);
     if (s.bet > 0) {
       const b = seatSpot(i, n, 25, 22);
@@ -664,7 +668,7 @@ async function deal() {
   if (busy) return; busy = true; render();
   try {
     coachIdle();
-    const data = await api(`/api/table/${sid}/deal`, {});
+    const data = await api(`/api/table/${sid}/deal`, {}); setReads(data);
     const hint = data.coach_pending.includes("hint") ? askCoach("hint") : null;  // already running on the server
     said = {}; lastBoard = 0; view = data.start;
     logLine(`Hand ${view.hand}`, "street");
@@ -680,7 +684,7 @@ async function deal() {
 async function act(action, amount) {
   if (busy) return; busy = true; render();
   try {
-    const data = await api(`/api/table/${sid}/act`, { action, amount });
+    const data = await api(`/api/table/${sid}/act`, { action, amount }); setReads(data);
     const g = data.graded;
     let review = null, hint = null;
     if (data.coach_pending.includes("review")) {  // code has graded the move already; the coach explains it

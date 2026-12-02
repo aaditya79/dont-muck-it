@@ -20,6 +20,7 @@ server restart and the player's leaks carry over to their next session.
 
 import asyncio
 import logging
+import os
 import re
 import secrets
 import time
@@ -34,6 +35,7 @@ from pydantic import BaseModel, Field
 
 import coach
 import leaks
+import scout
 import storage
 import tracing
 from poker import bots, spot
@@ -70,6 +72,8 @@ class Session:
     player: str = ""                                              # random ID kept by the player's browser
     memory: list[dict] = field(default_factory=list)              # leaks from this player's earlier sessions
     saves: set = field(default_factory=set)                       # saves still being written
+    reads: dict = field(default_factory=dict)                     # mystery tables: the Scout's read per seat
+    scouting: asyncio.Task | None = None                          # a Scout run in progress
 
 
 _sessions: dict[str, Session] = {}
@@ -104,7 +108,8 @@ def _session(sid: str) -> Session:
             s = _sessions[sid] = Session(
                 Table.restore(doc["table"]), doc["mode"], sid=sid, player=doc["player"],
                 decisions=[spot.Decision(**d) for d in doc["decisions"]], turns=doc["turns"],
-                memory=_memory(doc["player"], sid))
+                memory=_memory(doc["player"], sid),
+                reads={int(seat): r for seat, r in doc.get("reads", {}).items()})
     if not s:
         raise HTTPException(404, "No session found with that ID.")
     return s
@@ -128,7 +133,8 @@ def _save(s: Session) -> None:
     """
     decisions = [asdict(d) for d in s.decisions]
     session = {"session_id": s.sid, "player": s.player, "saved_at": time.time(), "mode": s.mode,
-               "table": s.table.snapshot(), "decisions": decisions, "turns": s.turns}
+               "table": s.table.snapshot(), "decisions": decisions, "turns": s.turns,
+               "reads": {str(seat): r for seat, r in s.reads.items()}}
     summary = {"session_id": s.sid, "saved_at": session["saved_at"], "hands": len(session["table"]["hands"]),
                "decisions": len(decisions), "leaks": leaks.summarize(decisions)}
 
@@ -179,15 +185,40 @@ async def _open_turn(s: Session) -> None:
     """If it's the player's turn, solve the spot and (in Hint mode) get the coach going."""
     s.solved = None
     if s.table.actor == HUMAN:
-        s.solved = await asyncio.to_thread(spot.build, s.table, s.decisions, spot.SAMPLES, s.memory)
+        s.solved = await asyncio.to_thread(spot.build, s.table, s.decisions, spot.SAMPLES, s.memory, _scouting(s))
         if s.mode == "hint":
             _start_coach(s, "hint", s.solved)
     elif s.table.hand and s.table.hand.result:
         _save(s)  # the hand is over
+        _maybe_scout(s)
+
+
+def _scouting(s: Session) -> list[dict]:
+    """The opponents' move counts, with the Scout's read where there is one."""
+    return [{**row, "read": s.reads.get(row["seat"], {}).get("style")} for row in scout.stats(s.table)]
+
+
+def _maybe_scout(s: Session) -> None:
+    """At a mystery table, every few hands, send the Scout to read each bot (in the background)."""
+    hands = len(s.table.history)
+    if not s.table.mystery or hands % scout.SCOUT_EVERY or os.environ.get("COACH") == "off":
+        return
+    if s.scouting and not s.scouting.done():
+        return
+
+    async def run() -> None:
+        try:
+            s.reads.update(await scout.scout_table(s.table))
+        except Exception:  # a failed read just leaves the old assumption in place
+            log.exception("Scout failed for session %s", s.sid)
+
+    s.scouting = asyncio.create_task(run())
 
 
 def _state(sid: str, s: Session, **extra) -> dict:
     return {"session_id": sid, "player_id": s.player, "mode": s.mode, "view": s.table.view(),
+            "reads": [{"seat": seat, "style": bots.STYLES[r["style"]].label, "reason": r["reason"]}
+                      for seat, r in sorted(s.reads.items())],
             "coach_pending": [k for k, t in s.tasks.items() if not t.done()], "best": _best(s), **extra}
 
 
@@ -262,7 +293,8 @@ async def act(sid: str, move: Move):
     async with s.lock:
         if s.table.actor != HUMAN:
             raise HTTPException(409, "It isn't your turn.")
-        solved = s.solved or await asyncio.to_thread(spot.build, s.table, s.decisions, spot.SAMPLES, s.memory)
+        solved = s.solved or await asyncio.to_thread(
+            spot.build, s.table, s.decisions, spot.SAMPLES, s.memory, _scouting(s))
         try:
             event = s.table.act(HUMAN, move.action, move.amount)
         except ValueError as e:
@@ -317,7 +349,7 @@ async def ask(sid: str, body: Question):
     try:
         solved = s.solved if s.table.actor == HUMAN else None
         con = solved.con if solved else await asyncio.to_thread(
-            spot.session_database, s.table, s.decisions, s.memory)
+            spot.session_database, s.table, s.decisions, s.memory, _scouting(s))
         players = "; ".join(
             f"{seat['name']} (seat {seat['seat']}" + (f", {seat['style']}" if seat["style"] else "") + ")"
             for seat in s.table.view()["seats"])
@@ -332,7 +364,7 @@ async def ask(sid: str, body: Question):
 async def stats(sid: str):
     """Numbers for the stats page. Every one is a query on the tables the coach reads."""
     s = _session(sid)
-    con = await asyncio.to_thread(spot.session_database, s.table, s.decisions, s.memory)
+    con = await asyncio.to_thread(spot.session_database, s.table, s.decisions, s.memory, _scouting(s))
 
     def rows(sql: str) -> list[dict]:
         cur = con.execute(sql)
