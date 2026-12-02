@@ -290,9 +290,37 @@ def new_run(results: Path = RESULTS) -> tuple[Path, dict]:
                     "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no"))}
 
 
+class Unfinished(Exception):
+    """A run that didn't reach the end must not be summarized as if it had."""
+
+
+def finish(folder: Path, wall_seconds: dict) -> None:
+    """Mark the run complete. Only a complete run can be summarized."""
+    meta = json.loads((folder / "meta.json").read_text())
+    meta.update(status="complete", ended=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                wall_seconds=wall_seconds)
+    (folder / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+
+
+def summarize_run(folder: Path) -> list[dict]:
+    """Write summary.json and report.md for a finished run, from its own records."""
+    meta = json.loads((folder / "meta.json").read_text())
+    if meta.get("status") != "complete" or not meta.get("ended"):
+        raise Unfinished(f"{folder.name} is not marked complete in meta.json, so there is no report for it.")
+    summaries = []
+    for arm in meta["arms"]:
+        records = [json.loads(line) for line in (folder / f"{arm}.jsonl").read_text().splitlines()]
+        if len(records) != meta["spots"] * meta["repeats"]:
+            raise Unfinished(f"{folder.name}: {arm} has {len(records)} records, not {meta['spots'] * meta['repeats']}.")
+        summaries.append({**summarize(arm, records), "wall_seconds": meta.get("wall_seconds", {}).get(arm)})
+    (folder / "summary.json").write_text(json.dumps({**meta, "arms_summary": summaries}, indent=1) + "\n")
+    (folder / "report.md").write_text(report(meta, meta, summaries))
+    return summaries
+
+
 def report(stamp: dict, args: dict, summaries: list[dict]) -> str:
     lines = [f"# Eval run {stamp['run_id']}", "",
-             f"- When: {stamp['timestamp']} (UTC)",
+             f"- When: {stamp['timestamp']} to {stamp['ended']} (UTC), complete",
              f"- Code: commit {stamp['git_commit']}" + (" with uncommitted changes" if stamp["git_dirty"] else ""),
              f"- Spots: {args['spots']} of the {args['set']} set, {args['repeats']} run(s) each, {args['parallel']} at a time, arms one after another",
              f"- Langfuse session: {args['langfuse_session'] or 'not traced'}",
@@ -314,7 +342,11 @@ def main() -> None:
     ap.add_argument("--set", choices=("gold", "close"), default="gold",
                     help="close: 10 spots under 1 BB apart, full arm only (pass rate and latency, no right or wrong)")
     ap.add_argument("--trace", action="store_true", help="send traces to Langfuse (needs the keys)")
+    ap.add_argument("--report", metavar="RUN_ID", help="rewrite the summary and report of a finished run; no model calls")
     args = ap.parse_args()
+    if args.report:
+        print(json.dumps(summarize_run(RESULTS / args.report), indent=1))
+        return
     arms = ("full",) if args.set == "close" else ARMS if args.arm == "all" else (args.arm,)
     spots = gold.load(args.set)[: args.limit]
     runs = len(spots) * len(arms) * args.repeats
@@ -330,21 +362,21 @@ def main() -> None:
     plan = {"set": args.set, "spots": len(spots), "repeats": args.repeats, "arms": list(arms), "model": args.model,
             "close_effort": coach.CLOSE_EFFORT, "parallel": PARALLEL, "langfuse_session": TRACE_SESSION,
             "spot_ids": [g["id"] for g in spots]}
-    (folder / "meta.json").write_text(json.dumps({**stamp, **plan}, indent=1) + "\n")
-    summaries = []
+    (folder / "meta.json").write_text(json.dumps({**stamp, **plan, "status": "running"}, indent=1) + "\n")
+    walls = {}
 
     async def every_arm() -> None:  # one event loop for the whole run; the arms go one after another
         for arm in arms:
             started = time.perf_counter()
             records = await run_arm(arm, spots, model=args.model, repeats=args.repeats, stamp=stamp)
             (folder / f"{arm}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
-            summaries.append({**summarize(arm, records), "wall_seconds": round(time.perf_counter() - started, 1)})
-            print(json.dumps(summaries[-1], indent=1), flush=True)
+            walls[arm] = round(time.perf_counter() - started, 1)
+            print(json.dumps({**summarize(arm, records), "wall_seconds": walls[arm]}, indent=1), flush=True)
 
     asyncio.run(every_arm())
     tracing.shutdown()
-    (folder / "summary.json").write_text(json.dumps({**stamp, **plan, "arms_summary": summaries}, indent=1) + "\n")
-    (folder / "report.md").write_text(report(stamp, plan, summaries))
+    finish(folder, walls)
+    summarize_run(folder)
     print(f"\nResults are in {folder}")
 
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import copy
+import json
 import subprocess
 import sys
 
@@ -201,3 +202,29 @@ def test_a_model_failure_is_recorded_not_raised():
 def test_the_runner_calls_nothing_without_live():
     out = subprocess.run([sys.executable, "evals/run.py", "--limit", "5"], capture_output=True, text=True, check=True).stdout
     assert "5 gold spots x 3 arm(s) x 3 repeat(s) = 45 coach runs" in out and "Nothing was called" in out
+
+
+def test_only_a_complete_run_gets_a_report(tmp_path):
+    folder, stamp = run.new_run(tmp_path)
+    record = {**stamp, "repeat": 1, "id": "g01", "arm": "alone", "best_kind": "call", "move": "call", "right_move": True,
+              "numbers": 0, "unsourced_numbers": 0, "seconds": 1.0, "error": None, "model": None,
+              "model_requests": 1, "input_tokens": 10, "output_tokens": 5, "provider_errors": 0, "rate_limited": 0,
+              "request_seconds": 0.9, "queue_seconds": 0, "backoff_seconds": 0}
+    meta = {**stamp, "set": "gold", "spots": 1, "repeats": 1, "arms": ["alone"], "model": "m", "parallel": 3,
+            "langfuse_session": None, "status": "running"}
+    (folder / "meta.json").write_text(json.dumps(meta))
+    (folder / "alone.jsonl").write_text(json.dumps(record) + "\n")
+    with pytest.raises(run.Unfinished, match="not marked complete"):
+        run.summarize_run(folder)
+    assert not (folder / "report.md").exists()
+
+    run.finish(folder, {"alone": 1.2})
+    done = json.loads((folder / "meta.json").read_text())
+    assert done["status"] == "complete" and done["ended"] >= done["timestamp"]
+    (summary,) = run.summarize_run(folder)
+    assert summary["runs"] == 1 and summary["wall_seconds"] == 1.2
+    assert f"to {done['ended']} (UTC), complete" in (folder / "report.md").read_text()
+
+    (folder / "alone.jsonl").write_text("")               # records missing: still no report
+    with pytest.raises(run.Unfinished, match="0 records"):
+        run.summarize_run(folder)
