@@ -155,6 +155,11 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
 #ask-form button:disabled { opacity: .5; cursor: wait; }
 .suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .suggest button { border: 0; border-radius: 999px; padding: 4px 10px; background: var(--slate); color: var(--muted); font-size: 13px; }
+.memory { margin: 0 0 10px; padding: 8px 10px; border-left: 3px solid var(--brass); background: rgba(217,169,63,.1);
+  border-radius: 0 6px 6px 0; font-size: 14px; }
+.explaining { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; color: var(--muted); }
+.explaining::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
 .coach-foot { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
 .coach-foot .ok { color: var(--good); } .coach-foot .warn { color: var(--brass); }
 .math { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 15px; }
@@ -164,6 +169,40 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
 .log .street { color: var(--brass); font-weight: 600; margin-top: 10px; }
 .log .you { color: var(--card); font-weight: 600; }
 .log .result { color: var(--good); font-weight: 600; }
+/* ---------- stats ---------- */
+#stats { width: min(920px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid #36424c; border-radius: 14px;
+  background: var(--slate-2); color: var(--chalk); }
+#stats::backdrop { background: rgba(0,0,0,.6); }
+.stats-head { display: flex; align-items: center; padding: 14px 20px; border-bottom: 1px solid #36424c; position: sticky; top: 0; background: var(--slate-2); z-index: 1; }
+.stats-head h2 { margin: 0 auto 0 0; font-size: 20px; }
+.stats-body { padding: 16px 20px 22px; display: grid; gap: 22px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.tile { background: var(--slate); border-radius: 10px; padding: 12px 14px; }
+.tile .k { font-size: 13px; color: var(--muted); }
+.tile .v { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.tile .sub { font-size: 13px; color: var(--muted); }
+.chart h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.chart .about { margin: 2px 0 8px; font-size: 13px; color: var(--muted); }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart svg text { fill: var(--muted); font-size: 12px; font-family: inherit; font-variant-numeric: tabular-nums; }
+.chart svg text.val { fill: var(--chalk); font-weight: 600; }
+.chart svg .grid { stroke: rgba(232,237,233,.12); stroke-width: 1; }
+.chart svg .zero { stroke: rgba(232,237,233,.4); stroke-width: 1; }
+.chart svg .mark { fill: var(--brass); }
+.chart svg .mark:hover, .chart svg .mark.on { fill: #f0c666; }
+.chart svg .line { fill: none; stroke: var(--brass); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart svg .cross { stroke: rgba(232,237,233,.5); stroke-width: 1; }
+.chart svg .dot { fill: var(--brass); stroke: var(--slate-2); stroke-width: 2; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.stats-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 13px; padding: 4px 8px 4px 0; }
+.stats-table td { padding: 5px 8px 5px 0; border-top: 1px solid #36424c; }
+.stats-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+.empty { color: var(--muted); font-size: 14px; margin: 0; }
+#tip { position: fixed; pointer-events: none; z-index: 10; background: var(--card); color: var(--slate); font-size: 13px; padding: 6px 9px;
+  border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.45); white-space: nowrap; }
+#tip b { font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { .two { grid-template-columns: 1fr; } }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--card); color: var(--slate);
   padding: 10px 16px; border-radius: 8px; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
 
@@ -241,6 +280,7 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
       <button type="button" data-mode="hint">Hint</button>
       <button type="button" data-mode="review">Review</button>
     </div>
+    <button class="ghost" id="open-stats" type="button">Stats</button>
     <button class="ghost" id="new-table" type="button">New table</button>
   </header>
 
@@ -277,6 +317,11 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
   </aside>
 </section>
 
+<dialog id="stats" aria-labelledby="stats-title">
+  <div class="stats-head"><h2 id="stats-title">Your session</h2><button class="ghost" id="close-stats" type="button">Close</button></div>
+  <div class="stats-body" id="stats-body"></div>
+</dialog>
+<div id="tip" class="hidden"></div>
 <div class="toast hidden" id="toast" role="status"></div>
 
 <script>
@@ -329,11 +374,12 @@ function renderOpponents() {
 async function startGame(data) {
   sid = data.session_id; mode = data.mode; view = data.view;
   localStorage.setItem("dmi_session", sid);
+  localStorage.setItem("dmi_player", data.player_id);  // lets the coach remember this browser's earlier sessions
   $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
   $("sid").textContent = "Session " + sid.slice(0, 6) + "…";
   setModeButtons(); $("log").innerHTML = ""; $("answers").replaceChildren(); said = {};
   render(); coachIdle();
-  if (mode === "hint" && view.legal) showCoach(askCoach("hint"));
+  if (mode === "hint" && view.legal) { const hint = askCoach("hint"); showBest(data.best); showCoach(hint); }
 }
 
 $("setup-form").onsubmit = async (e) => {
@@ -341,7 +387,8 @@ $("setup-form").onsubmit = async (e) => {
   const botsPicked = [...$("opponents").querySelectorAll("select")].map((s) => s.value);
   try {
     const data = await api("/api/table", { bots: botsPicked,
-      mode: document.querySelector("input[name=mode]:checked").value, mystery: $("mystery").checked });
+      mode: document.querySelector("input[name=mode]:checked").value, mystery: $("mystery").checked,
+      player_id: localStorage.getItem("dmi_player") || undefined });
     await startGame(data);
     await deal();
   } catch (err) { toast(err.message); }
@@ -362,7 +409,7 @@ document.querySelectorAll(".mode-toggle button").forEach((b) => (b.onclick = asy
   mode = b.dataset.mode; setModeButtons();
   try {
     const data = await api(`/api/table/${sid}/mode`, { mode });
-    if (mode === "hint" && data.view.legal) showCoach(askCoach("hint")); else coachIdle();
+    if (mode === "hint" && data.view.legal) { const hint = askCoach("hint"); showBest(data.best); showCoach(hint); } else coachIdle();
   } catch (err) { toast(err.message); }
 }));
 $("copy-sid").onclick = async () => { await navigator.clipboard.writeText(sid); toast("Session ID copied"); };
@@ -528,9 +575,18 @@ function askCoach(kind, note) {
   coachNote(note || (kind === "hint" ? "The coach is working out a hint…" : "The coach is reviewing your move…"));
   return api(`/api/table/${sid}/coach/${kind}`).then((c) => ({ turn, c }), (err) => ({ turn, err }));
 }
+// Code knows the best move in a fraction of a second. Show it at once; the coach's reasons follow.
+function showBest(best) {
+  if (!best) return;
+  const box = [el("p", "coach-head", best.headline)];
+  if (best.note) box.push(el("p", "memory", best.note));
+  box.push(el("p", "explaining", "The coach is explaining why…"));
+  $("coach").replaceChildren(...box);
+}
 function coachCard(c) {
   const box = document.createDocumentFragment();
   box.append(el("p", "coach-head" + (c.kind === "ask" ? " plain" : ""), c.headline));
+  if (c.note) box.append(el("p", "memory", c.note));
   if (c.claims.length) {
     const list = el("ul", "claims");
     c.claims.forEach((claim) => {
@@ -568,7 +624,10 @@ function coachCard(c) {
 async function showCoach(pending) {
   const { turn, c, err } = await pending;
   if (turn !== coachTurn) return;  // a newer spot has taken over
-  if (err) return coachNote(err.message);
+  if (err) {  // keep the best move on screen if it is there; only the explanation failed
+    const waiting = $("coach").querySelector(".explaining");
+    return waiting ? waiting.replaceWith(el("p", "coach-msg quiet", err.message)) : coachNote(err.message);
+  }
   $("coach").replaceChildren(coachCard(c));
 }
 
@@ -613,7 +672,7 @@ async function deal() {
     render(); await sleep(STEP_MS);
     await playSteps(data.steps);
     view = data.view;
-    if (hint) showCoach(hint);
+    if (hint) { showBest(data.best); showCoach(hint); }
   } catch (err) { toast(err.message); }
   busy = false; render(); logResult();
 }
@@ -632,10 +691,134 @@ async function act(action, amount) {
     else if (mode === "hint") coachIdle();
     await playSteps(data.steps);
     view = data.view;
-    if (hint) showCoach(hint);
+    if (hint) { showBest(data.best); showCoach(hint); }
   } catch (err) { toast(err.message); }
   busy = false; render(); logResult();
 }
+
+/* ---------- stats ---------- */
+// Every number comes from /stats, which runs SQL on the same tables the coach reads.
+const NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs = {}, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+const num = (v) => (Math.round(v * 100) / 100).toLocaleString("en-US");
+const signed = (v) => (v > 0 ? "+" : "") + num(v);
+function tip(evt, html) {
+  const t = $("tip");
+  if (!html) return t.classList.add("hidden");
+  t.innerHTML = html; t.classList.remove("hidden");
+  const w = t.offsetWidth, x = evt.clientX + 14 + w > innerWidth ? evt.clientX - w - 14 : evt.clientX + 14;
+  t.style.left = x + "px"; t.style.top = evt.clientY - 34 + "px";
+}
+function niceTicks(lo, hi, n = 4) {
+  const span = hi - lo || 1, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  const ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+  return ticks;
+}
+function chartBox(title, about) {
+  const box = el("div", "chart"); box.append(el("h3", "", title), el("p", "about", about));
+  return box;
+}
+function lineChart(points) {  // [{hand, total, result_bb}]
+  const W = 860, H = 240, L = 46, R = 64, T = 12, B = 28;
+  const ys = points.map((p) => p.total), lo = Math.min(0, ...ys), hi = Math.max(0, ...ys);
+  const ticks = niceTicks(lo, hi), y0 = Math.min(lo, ticks[0]), y1 = Math.max(hi, ticks.at(-1));
+  const x = (h) => L + (W - L - R) * (points.length > 1 ? (h - points[0].hand) / (points.at(-1).hand - points[0].hand) : 0.5);
+  const y = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0 || 1));
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Running total of big blinds won, by hand" });
+  ticks.forEach((t) => { g.append(svg("line", { class: t === 0 ? "zero" : "grid", x1: L, x2: W - R, y1: y(t), y2: y(t) }),
+    svg("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end" }, signed(t))); });
+  const every = Math.ceil(points.length / 8);
+  points.forEach((p, i) => (i % every === 0 || i === points.length - 1) && (i === points.length - 1 || points.length - 1 - i >= every / 2) &&
+    g.append(svg("text", { x: x(p.hand), y: H - 8, "text-anchor": "middle" }, "Hand " + p.hand)));
+  g.append(svg("path", { class: "line", d: points.map((p, i) => `${i ? "L" : "M"}${x(p.hand).toFixed(1)},${y(p.total).toFixed(1)}`).join("") }));
+  const last = points.at(-1);
+  g.append(svg("circle", { class: "dot", cx: x(last.hand), cy: y(last.total), r: 4 }),
+    svg("text", { class: "val", x: x(last.hand) + 9, y: y(last.total) + 4 }, signed(last.total) + " BB"));
+  const cross = svg("line", { class: "cross", y1: T, y2: H - B, visibility: "hidden" });
+  const dot = svg("circle", { class: "dot", r: 5, visibility: "hidden" });
+  const hit = svg("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+  hit.onmousemove = (e) => {
+    const box = g.getBoundingClientRect(), px = (e.clientX - box.left) * W / box.width;
+    const p = points.reduce((a, b) => (Math.abs(x(b.hand) - px) < Math.abs(x(a.hand) - px) ? b : a));
+    cross.setAttribute("x1", x(p.hand)); cross.setAttribute("x2", x(p.hand)); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", x(p.hand)); dot.setAttribute("cy", y(p.total)); dot.setAttribute("visibility", "visible");
+    tip(e, `Hand ${p.hand}: <b>${signed(p.result_bb)} BB</b> · total <b>${signed(p.total)} BB</b>`);
+  };
+  hit.onmouseleave = () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip(); };
+  g.append(cross, dot, hit);
+  return g;
+}
+function barChart(rows, label, tipText) {  // horizontal bars: [{name, value}], longest first as given
+  const W = 420, row = 34, L = 8, R = 70, H = rows.length * row + 4, max = Math.max(...rows.map((r) => r.value), 0.01);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label });
+  rows.forEach((r, i) => {
+    const top = i * row, w = Math.max(2, (W - L - R) * r.value / max);
+    g.append(svg("text", { x: L, y: top + 12 }, r.name));
+    const bar = svg("path", { class: "mark", d: `M${L},${top + 17}h${w - 4}a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h${-(w - 4)}z` });
+    const hit = svg("rect", { x: 0, y: top, width: W, height: row, fill: "transparent" });
+    hit.onmousemove = (e) => { bar.classList.add("on"); tip(e, tipText(r)); };
+    hit.onmouseleave = () => { bar.classList.remove("on"); tip(); };
+    g.append(bar, svg("text", { class: "val", x: L + w + 8, y: top + 27 }, num(r.value) + " BB"), hit);
+  });
+  return g;
+}
+function leakTable(rows, withSessions) {
+  const t = el("table", "stats-table"), head = el("tr");
+  ["Habit", "When", ...(withSessions ? ["Sessions"] : []), "Times", "BB lost"].forEach((h, i) => head.append(el("th", i > 1 ? "n" : "", h)));
+  t.append(head);
+  rows.forEach((r) => { const tr = el("tr");
+    tr.append(el("td", "", "You " + r.leak), el("td", "", r.street));
+    if (withSessions) tr.append(el("td", "n", r.sessions));
+    tr.append(el("td", "n", r.decisions), el("td", "n", num(r.bb_lost))); t.append(tr); });
+  return t;
+}
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+async function openStats() {
+  const body = $("stats-body"); body.replaceChildren(el("p", "empty", "Loading…")); $("stats").showModal();
+  let d;
+  try { d = await api(`/api/table/${sid}/stats`); } catch (err) { return body.replaceChildren(el("p", "empty", err.message)); }
+  const tile = (k, v, sub) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); if (sub) t.append(el("div", "sub", sub)); return t; };
+  const tiles = el("div", "tiles");
+  tiles.append(tile("Hands played", d.hands), tile("Result", signed(d.result_bb) + " BB", "chips won or lost"),
+    tile("Best move found", d.decisions ? Math.round(100 * d.best_moves / d.decisions) + "%" : "–", `${d.best_moves} of ${d.decisions} decisions`),
+    tile("Lost to mistakes", num(d.bb_lost) + " BB", "compared with the best move each time"));
+  body.replaceChildren(tiles);
+  if (!d.hands) return body.append(el("p", "empty", "Play a hand and your numbers will show up here."));
+
+  let total = 0;
+  const points = d.by_hand.map((h) => ({ ...h, total: (total = Math.round((total + h.result_bb) * 100) / 100) }));
+  const line = chartBox("Chips won, hand by hand", "Running total in big blinds. This includes luck.");
+  line.append(lineChart(points)); body.append(line);
+
+  const two = el("div", "two");
+  const streets = chartBox("Where mistakes cost you", "BB lost compared with the best move, by street.");
+  const lost = d.by_street.filter((r) => r.decisions);
+  streets.append(lost.some((r) => r.bb_lost > 0)
+    ? barChart(lost.map((r) => ({ name: `${cap(r.street)} · ${r.decisions} decision${r.decisions === 1 ? "" : "s"}`, value: r.bb_lost })),
+        "BB lost by street", (r) => `${r.name}: <b>${num(r.value)} BB</b> lost`)
+    : el("p", "empty", "No mistakes so far."));
+  const habits = chartBox("Your leaks this session", "Mistakes grouped by what went wrong. Costliest first.");
+  habits.append(d.leaks.length
+    ? barChart(d.leaks.map((r) => ({ name: `${cap(r.leak)}, ${r.street}`, value: r.bb_lost, n: r.decisions })),
+        "BB lost by leak", (r) => `${r.n} time${r.n === 1 ? "" : "s"}: <b>${num(r.value)} BB</b> lost`)
+    : el("p", "empty", "No leaks found yet."));
+  two.append(streets, habits); body.append(two);
+
+  if (d.leaks.length) { const t = chartBox("Leaks this session, as a table", "The same numbers as the chart above."); t.append(leakTable(d.leaks, false)); body.append(t); }
+  const earlier = chartBox("From your earlier sessions", "The coach remembers these and points them out when a spot fits.");
+  earlier.append(d.earlier.length ? leakTable(d.earlier, true) : el("p", "empty", "Nothing yet. Leaks are saved when a hand ends and carry over to your next table in this browser."));
+  body.append(earlier);
+}
+$("open-stats").onclick = openStats;
+$("close-stats").onclick = () => $("stats").close();
+$("stats").addEventListener("close", () => tip());
 
 /* ---------- boot ---------- */
 (async () => {

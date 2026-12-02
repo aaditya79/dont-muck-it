@@ -84,6 +84,11 @@ TABLES = {
         "hand INT, seat INT, name TEXT, cards TEXT",
         "Cards shown at showdown in finished hands.",
     ),
+    "leaks": (
+        "leak TEXT, street TEXT, sessions INT, decisions INT, bb_lost DOUBLE, bb_lost_per_decision DOUBLE",
+        "The player's costly habits in EARLIER sessions, found by code, costliest first. Empty for a new "
+        "player. decisions is how many times it happened and bb_lost is the total it cost.",
+    ),
     "hole_cards": (
         "seat INT, name TEXT, card1 TEXT, card2 TEXT",
         "The bots' real cards in the current hand. BLOCKED: the coach may never read this table.",
@@ -459,8 +464,11 @@ def write_rows(con: duckdb.DuckDBPyConnection, table: str, rows: list[dict]) -> 
         con.executemany(f"INSERT INTO {table} VALUES ({marks})", [[r[c] for c in columns] for r in rows])
 
 
-def write_session(con: duckdb.DuckDBPyConnection, table: Table, decisions: list[Decision]) -> None:
-    """Fill the tables that describe the session so far: history, showdowns, and the blocked hole_cards."""
+def write_session(con: duckdb.DuckDBPyConnection, table: Table, decisions: list[Decision],
+                  memory: list[dict] = ()) -> None:
+    """Fill the tables that don't depend on the spot: history, showdowns, leaks from earlier
+    sessions (`memory`), and the blocked hole_cards."""
+    write_rows(con, "leaks", list(memory))
     results = {h.number: h.result for h in table.history if h.result}
     write_rows(con, "history", [
         {**vars(d), "hand_result_bb": bb(results[d.hand]["payoffs"][HUMAN]) if d.hand in results else None}
@@ -476,10 +484,10 @@ def write_session(con: duckdb.DuckDBPyConnection, table: Table, decisions: list[
     ])
 
 
-def session_database(table: Table, decisions: list[Decision]) -> duckdb.DuckDBPyConnection:
+def session_database(table: Table, decisions: list[Decision], memory: list[dict] = ()) -> duckdb.DuckDBPyConnection:
     """For questions asked when there is no decision to solve: the session tables only."""
     con = new_database()
-    write_session(con, table, decisions)
+    write_session(con, table, decisions, memory)
     return con
 
 
@@ -524,8 +532,8 @@ def read_table(table: Table, assumed_styles: dict[int, str] | None = None) -> Sp
     )
 
 
-def build(table: Table, decisions: list[Decision] = (), samples: int = SAMPLES) -> Spot:
-    """Solve the human's current decision and fill every table, history included."""
+def build(table: Table, decisions: list[Decision] = (), samples: int = SAMPLES, memory: list[dict] = ()) -> Spot:
+    """Solve the human's current decision and fill every table, history and memory included."""
     spot = Spot(read_table(table), samples=samples)
-    write_session(spot.con, table, list(decisions))
+    write_session(spot.con, table, list(decisions), memory)
     return spot

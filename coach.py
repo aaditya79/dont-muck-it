@@ -45,6 +45,7 @@ from openai.types.shared import Reasoning
 from pydantic import BaseModel, Field
 
 import flow_guard
+import leaks
 from flow_guard import Claim, Ledger, Problem, Query
 from poker.engine import STREETS
 from poker.spot import TABLES, Spot, describe
@@ -120,6 +121,7 @@ class Coaching:
     blocked: list[list[Problem]] = field(default_factory=list)  # guard problems per blocked answer
     error: str | None = None      # why the model couldn't answer, if it couldn't
     info: dict = field(default_factory=dict)  # hand, street, mode, route, model, seconds, tokens
+    note: str | None = None       # written by code: an earlier-session habit this spot touches
 
     def record(self) -> dict:
         """One flat row per turn for the evals and the logs."""
@@ -143,6 +145,7 @@ class Coaching:
             "refused_queries": sum(1 for q in self.queries if q.refused),
             "sql_errors": sum(1 for q in self.queries if q.error),
             "error": self.error,
+            "memory_note": bool(self.note),
         }
 
 
@@ -188,6 +191,12 @@ def instructions(ctx: RunContextWrapper[CoachContext], agent: Agent) -> str:
         notes.append("Opponent styles are unknown at this table, so don't describe how they play.")
     if info.street == 0:
         notes.append("It is preflop: there is no board yet.")
+    leak = remembered(spot, mode)
+    if leak:
+        notes.append(f"Memory, found by code from earlier sessions: this player has {leak['leak']} "
+                     f"({leak['street']}), and this spot {'repeats' if mode == 'review' else 'fits'} that habit. "
+                     "Add one claim about what the habit cost before, citing leaks.bb_lost "
+                     "(SELECT * FROM leaks; aliases and math are still not allowed).")
     return f"""You are a poker coach at a play-money No-Limit Hold'em table.
 You cannot do poker math yourself. Every number you say must be one cell of a SQL result from this turn.
 
@@ -236,7 +245,9 @@ Tables (money is in big blinds, BB):
   If it is refused, return no claims: the player is told why.
 
 How to answer:
-- Use the run_sql tool. One SELECT per call, at most {flow_guard.MAX_QUERIES} queries. Don't repeat a query.
+- Use the run_sql tool. One SELECT per call. One query is usually enough: put every number you want to
+  state into a single SELECT of aggregates, each with its own AS name. Don't read the rows first, don't
+  repeat a query, and never run more than {flow_guard.MAX_QUERIES}.
 - Answer with 0 to 4 claims. A claim is one short sentence that states exactly one cell, plus where the
   cell is: value (the number, copied exactly), table, column, and row_id (like "q1.r1").
 - A cell is a column selected under its own name, or a plain aggregate of one column: count(*), count(x),
@@ -293,6 +304,29 @@ def headline(spot: Spot, mode: str) -> str:
         return (f"You chose {describe(chosen)}. The best move {ASSUMPTION}, was {describe(best)}. "
                 f"Your move lost {chosen['bb_lost']:g} BB.")
     return f"Best move {ASSUMPTION}: {describe(best)}."
+
+
+def remembered(spot: Spot, mode: str) -> dict | None:
+    """The costliest habit from earlier sessions that this spot fits (hint) or just repeated (review)."""
+    cur = spot.con.cursor().execute("SELECT * FROM leaks ORDER BY bb_lost DESC")
+    rows = [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
+    street, best = STREETS[spot.info.street], describe(spot.best)
+    if mode == "review":
+        chosen = next((a for a in spot.actions if a["hero_chose"]), None)
+        return chosen and leaks.repeated(rows, {"hero_move": describe(chosen), "best_move": best,
+                                                "bb_lost": chosen["bb_lost"], "street": street})
+    return next(iter(leaks.in_play(rows, street, best)), None)
+
+
+def memory_note(spot: Spot, mode: str) -> str | None:
+    """One line for the player, written by code from the leaks table."""
+    leak = remembered(spot, mode)
+    if not leak:
+        return None
+    times = f"{leak['decisions']} time{'s' if leak['decisions'] != 1 else ''}"
+    start = "You've done this before" if mode == "review" else "A habit to watch here"
+    return (f"{start}: in earlier sessions you {leak['leak']} {leak['street']} {times}, "
+            f"which cost {leak['bb_lost']:g} BB.")
 
 
 def template_claims(spot: Spot) -> list[Claim]:
@@ -387,7 +421,7 @@ async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Mod
     info = _info(ctx, route, status, started, hand=spot.info.hand, street=STREETS[spot.info.street])
     return _finish(Coaching(best["move"], best["raise_to_bb"], headline(spot, mode),
                             template_claims(spot) if claims is None else claims,
-                            status, ctx.ledger.queries, blocked, error, info))
+                            status, ctx.ledger.queries, blocked, error, info, memory_note(spot, mode)))
 
 
 async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players: str = "",

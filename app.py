@@ -13,10 +13,16 @@ In Review mode the same happens after the player's move, for /coach/review.
 
 Questions typed into the chat box go to /ask. A gate in code refuses
 off-topic and rule-changing messages before any model is called.
+
+After every hand the session is saved (storage.py), so a table survives a
+server restart and the player's leaks carry over to their next session.
 """
 
 import asyncio
+import logging
+import re
 import secrets
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -26,11 +32,15 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import coach
+import leaks
+import storage
 from poker import bots, spot
 from poker.engine import HUMAN, Table
 
 ROOT = Path(__file__).parent
 COACH_WAIT_SECONDS = 90
+MEMORY_SESSIONS = 30  # earlier sessions read for a player's memory
+log = logging.getLogger("app")
 app = FastAPI(title="Don't Muck It")
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
@@ -45,15 +55,21 @@ class Session:
     tasks: dict[str, asyncio.Task] = field(default_factory=dict)  # 'hint' and 'review' coach runs
     turns: list[dict] = field(default_factory=list)               # one record per finished coach run
     asking: bool = False                                          # one question at a time
+    sid: str = ""
+    player: str = ""                                              # random ID kept by the player's browser
+    memory: list[dict] = field(default_factory=list)              # leaks from this player's earlier sessions
+    saves: set = field(default_factory=set)                       # saves still being written
 
 
 _sessions: dict[str, Session] = {}
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")  # checked before an ID is used as a storage key
 
 
 class NewTable(BaseModel):
     bots: list[str] = Field(min_length=1, max_length=5)
     mode: str = Field("hint", pattern="^(hint|review)$")
     mystery: bool = False
+    player_id: str | None = Field(None, pattern="^[A-Za-z0-9_-]{16,64}$")
 
 
 class Move(BaseModel):
@@ -71,9 +87,51 @@ class Mode(BaseModel):
 
 def _session(sid: str) -> Session:
     s = _sessions.get(sid)
+    if not s and SESSION_ID.fullmatch(sid):  # not in this server's memory: it may have been saved
+        doc = storage.open_store().get(f"sessions/{sid}.json")
+        if doc:
+            s = _sessions[sid] = Session(
+                Table.restore(doc["table"]), doc["mode"], sid=sid, player=doc["player"],
+                decisions=[spot.Decision(**d) for d in doc["decisions"]], turns=doc["turns"],
+                memory=_memory(doc["player"], sid))
     if not s:
         raise HTTPException(404, "No session found with that ID.")
     return s
+
+
+# ---- saving, and memory across sessions ------------------------------------------------
+
+def _memory(player: str, but_not: str) -> list[dict]:
+    """Leaks from this player's earlier sessions, added up."""
+    store = storage.open_store()
+    keys = [k for k in store.keys(f"players/{player}/") if not k.endswith(f"/{but_not}.json")]
+    docs = [store.get(k) for k in keys]
+    docs = sorted((d for d in docs if d), key=lambda d: d["saved_at"])[-MEMORY_SESSIONS:]
+    return leaks.merge([d["leaks"] for d in docs])
+
+
+def _save(s: Session) -> None:
+    """Write the session (to restore it) and its leaks (for the player's later sessions).
+
+    The documents are built now; the writing happens in a thread so no move waits for it.
+    """
+    decisions = [asdict(d) for d in s.decisions]
+    session = {"session_id": s.sid, "player": s.player, "saved_at": time.time(), "mode": s.mode,
+               "table": s.table.snapshot(), "decisions": decisions, "turns": s.turns}
+    summary = {"session_id": s.sid, "saved_at": session["saved_at"], "hands": len(session["table"]["hands"]),
+               "decisions": len(decisions), "leaks": leaks.summarize(decisions)}
+
+    def write() -> None:
+        try:
+            store = storage.open_store()
+            store.put(f"sessions/{s.sid}.json", session)
+            store.put(f"players/{s.player}/{s.sid}.json", summary)
+        except Exception:  # a failed save must never break the game
+            log.exception("Could not save session %s", s.sid)
+
+    task = asyncio.create_task(asyncio.to_thread(write))
+    s.saves.add(task)
+    task.add_done_callback(s.saves.discard)
 
 
 def _play_bots(table: Table) -> list[dict]:
@@ -110,21 +168,32 @@ async def _open_turn(s: Session) -> None:
     """If it's the player's turn, solve the spot and (in Hint mode) get the coach going."""
     s.solved = None
     if s.table.actor == HUMAN:
-        s.solved = await asyncio.to_thread(spot.build, s.table, s.decisions)
+        s.solved = await asyncio.to_thread(spot.build, s.table, s.decisions, spot.SAMPLES, s.memory)
         if s.mode == "hint":
             _start_coach(s, "hint", s.solved)
+    elif s.table.hand and s.table.hand.result:
+        _save(s)  # the hand is over
 
 
 def _state(sid: str, s: Session, **extra) -> dict:
-    return {"session_id": sid, "mode": s.mode, "view": s.table.view(),
-            "coach_pending": [k for k, t in s.tasks.items() if not t.done()], **extra}
+    return {"session_id": sid, "player_id": s.player, "mode": s.mode, "view": s.table.view(),
+            "coach_pending": [k for k, t in s.tasks.items() if not t.done()], "best": _best(s), **extra}
+
+
+def _best(s: Session) -> dict | None:
+    """In Hint mode the best move is shown at once: code has it long before the coach explains it."""
+    if s.mode != "hint" or not s.solved or s.table.actor != HUMAN:
+        return None
+    best = s.solved.best
+    return {"hand": s.solved.info.hand, "move": best["move"], "raise_to_bb": best["raise_to_bb"],
+            "headline": coach.headline(s.solved, "hint"), "note": coach.memory_note(s.solved, "hint")}
 
 
 def _coach_json(kind: str, c: coach.Coaching) -> dict:
     return {
         "kind": kind, "hand": c.info.get("hand"), "street": c.info.get("street"),
         "status": c.status, "move": c.move, "raise_to_bb": c.raise_to_bb,
-        "headline": c.headline, "claims": [claim.model_dump() for claim in c.claims],
+        "headline": c.headline, "note": c.note, "claims": [claim.model_dump() for claim in c.claims],
         "queries": [{"id": q.id, "sql": q.sql, "rows": len(q.rows), "refused": q.refused, "error": q.error}
                     for q in c.queries],
         "blocked": [[{"reason": p.reason, "detail": p.detail} for p in answer] for answer in c.blocked],
@@ -151,8 +220,9 @@ async def new_table(req: NewTable):
         table = Table(req.bots, seed=secrets.randbits(32), mystery=req.mystery)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    sid = secrets.token_urlsafe(16)
-    _sessions[sid] = Session(table, req.mode)
+    sid, player = secrets.token_urlsafe(16), req.player_id or secrets.token_urlsafe(16)
+    memory = await asyncio.to_thread(_memory, player, sid)
+    _sessions[sid] = Session(table, req.mode, sid=sid, player=player, memory=memory)
     return _state(sid, _sessions[sid])
 
 
@@ -181,7 +251,7 @@ async def act(sid: str, move: Move):
     async with s.lock:
         if s.table.actor != HUMAN:
             raise HTTPException(409, "It isn't your turn.")
-        solved = s.solved or await asyncio.to_thread(spot.build, s.table, s.decisions)
+        solved = s.solved or await asyncio.to_thread(spot.build, s.table, s.decisions, spot.SAMPLES, s.memory)
         try:
             event = s.table.act(HUMAN, move.action, move.amount)
         except ValueError as e:
@@ -235,7 +305,8 @@ async def ask(sid: str, body: Question):
     s.asking = True
     try:
         solved = s.solved if s.table.actor == HUMAN else None
-        con = solved.con if solved else await asyncio.to_thread(spot.session_database, s.table, s.decisions)
+        con = solved.con if solved else await asyncio.to_thread(
+            spot.session_database, s.table, s.decisions, s.memory)
         players = "; ".join(
             f"{seat['name']} (seat {seat['seat']}" + (f", {seat['style']}" if seat["style"] else "") + ")"
             for seat in s.table.view()["seats"])
@@ -244,6 +315,31 @@ async def ask(sid: str, body: Question):
         return _coach_json("ask", result)
     finally:
         s.asking = False
+
+
+@app.get("/api/table/{sid}/stats")
+async def stats(sid: str):
+    """Numbers for the stats page. Every one is a query on the tables the coach reads."""
+    s = _session(sid)
+    con = await asyncio.to_thread(spot.session_database, s.table, s.decisions, s.memory)
+
+    def rows(sql: str) -> list[dict]:
+        cur = con.execute(sql)
+        return [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
+
+    hands = [{"hand": h.number, "result_bb": spot.bb(h.result["payoffs"][HUMAN])}
+             for h in s.table.history if h.result]
+    totals = rows(f"""SELECT count(*) AS decisions, count(*) FILTER (WHERE bb_lost <= {leaks.MIN_BB}) AS best_moves,
+                      coalesce(round(sum(bb_lost), 2), 0) AS bb_lost FROM history""")[0]
+    return {
+        "hands": len(hands), "result_bb": round(sum(h["result_bb"] for h in hands), 2), **totals,
+        "by_hand": hands,
+        "lost_by_hand": rows("SELECT hand, round(sum(bb_lost), 2) AS bb_lost FROM history GROUP BY hand ORDER BY hand"),
+        "by_street": rows("""SELECT street, count(*) AS decisions, round(sum(bb_lost), 2) AS bb_lost FROM history
+                             GROUP BY street ORDER BY list_position(['preflop', 'flop', 'turn', 'river'], street)"""),
+        "leaks": leaks.summarize(rows("SELECT * FROM history")),
+        "earlier": s.memory,
+    }
 
 
 @app.get("/api/table/{sid}/turns")

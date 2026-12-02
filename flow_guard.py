@@ -296,8 +296,9 @@ MEANINGS = [
     _meaning("expected gain", r"\b(?:gains?|earns?|expected (?:gain|value)|ev)\b", "actions.ev_bb",
              "what a move gains or its expected value: only actions.ev_bb."),
     _meaning("cost of a mistake", r"\b(?:lost|loses?|losing|gave up|gives? up)\b",
-             "actions.bb_lost actions.ev_bb history.bb_lost",
-             "what a move lost: actions.bb_lost, actions.ev_bb, or history.bb_lost."),
+             "actions.bb_lost actions.ev_bb history.bb_lost leaks.bb_lost leaks.bb_lost_per_decision",
+             "what a move lost: actions.bb_lost, actions.ev_bb, or history.bb_lost. "
+             "What a habit cost in earlier sessions: leaks.bb_lost or leaks.bb_lost_per_decision."),
     _meaning("share of range", rf"{_PCT} of (?:his|her|their|its|the|\w+'s) range\b", "ranges.range_pct",
              '"N% of their range": only ranges.range_pct.'),
     _meaning("hand strength", rf"\bhand strength\b|\bbeats?\b.*?{_PCT} of (?:all |the |possible )*hands\b",

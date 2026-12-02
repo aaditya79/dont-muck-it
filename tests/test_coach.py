@@ -74,7 +74,7 @@ def test_a_sourced_answer_passes(table):
         "status": "passed", "first_draft_blocked": False, "first_draft_reasons": [], "blocked_answers": 0,
         "template": False, "claims_shown": 2, "invented_numbers_caught": 0, "wrong_columns_caught": 0,
         "spelled_numbers_caught": 0, "wrong_moves_caught": 0, "overclaims_caught": 0,
-        "bad_citations_caught": 0, "queries": 2, "refused_queries": 0, "sql_errors": 0, "error": None,
+        "bad_citations_caught": 0, "queries": 2, "refused_queries": 0, "sql_errors": 0, "error": None, "memory_note": False,
     }
 
 

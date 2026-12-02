@@ -6,7 +6,9 @@ import coach
 
 
 @pytest.fixture(autouse=True)
-def no_live_models(monkeypatch):
+def no_live_models(monkeypatch, tmp_path):
+    monkeypatch.delenv("SESSIONS_BUCKET", raising=False)       # never the real bucket
+    monkeypatch.setenv("SESSIONS_DIR", str(tmp_path / "sessions"))
     def refuse(name):
         raise AssertionError(f"A test tried to build the live model {name}.")
     monkeypatch.setattr(coach, "litellm_model", refuse)

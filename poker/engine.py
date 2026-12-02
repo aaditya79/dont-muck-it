@@ -95,6 +95,33 @@ class Table:
         self.state = None
         self.shove_hands = [0] * len(self.seats)  # finished hands in which each seat bet or raised all in
 
+    # ---- saving and loading ------------------------------------------------------
+    def snapshot(self) -> dict:
+        """The table between hands, as plain data. A hand in progress is not saved."""
+        done = [h for h in self.history if h.result]
+        played = bool(self.hand and self.hand.result)
+        return {
+            "styles": [s.style for s in self.seats[1:]], "mystery": self.mystery,
+            "stacks": [s.stack for s in self.seats], "rebuys": [s.rebuys for s in self.seats],
+            "button": (self.button + 1) % self.n if played else self.button,  # where the next hand's button goes
+            "shove_hands": self.shove_hands,
+            "hands": [{"number": h.number, "payoffs": [h.result["payoffs"][s] for s in range(self.n)],
+                       "shown": {str(s): cards for s, cards in h.result["shown"].items()}} for h in done],
+        }
+
+    @classmethod
+    def restore(cls, doc: dict) -> "Table":
+        table = cls(doc["styles"], mystery=doc["mystery"])
+        for seat, stack, rebuys in zip(table.seats, doc["stacks"], doc["rebuys"]):
+            seat.stack, seat.rebuys = stack, rebuys
+        table.button, table.shove_hands = doc["button"], list(doc["shove_hands"])
+        for h in doc["hands"]:  # enough of each past hand for the history and showdowns tables
+            result = {"payoffs": dict(enumerate(h["payoffs"])), "showdown": bool(h["shown"]), "board": [],
+                      "shown": {int(s): cards for s, cards in h["shown"].items()},
+                      "winners": [s for s, p in enumerate(h["payoffs"]) if p > 0]}
+            table.history.append(HandRecord(h["number"], 0, {}, {}, {}, result=result))
+        return table
+
     # ---- seat <-> pokerkit index -------------------------------------------------
     @property
     def n(self) -> int:
