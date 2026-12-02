@@ -99,27 +99,36 @@ scripted model and has not been checked against the real one.
 All numbers below are from Dec 2, 2026. Each run has its own folder under `evals/results/` with
 every record, a summary and a report.
 
-**Gold set**, run `20261202-162110-2e0e55e`: 60 decisions where the best move wins by 1 BB or more
-and a second sampling seed agrees (`evals/gold_spots.json`), 3 runs each, in three arms.
+**Gold set**: 60 decisions where the best move wins by 1 BB or more and a second sampling seed
+agrees (`evals/gold_spots.json`), 3 runs each, in three arms.
 
-| Arm | Wrong move | Other |
-|---|---|---|
-| Model alone (no tools) | 110 of 180 (61%) | 45% of answers state numbers with no source |
-| Model with the SQL tool, no guard | 2 of 180 (1%) | the guard would have blocked 46% of these answers, mostly a real number used with the wrong meaning |
-| Full system | 0 of 180 by construction (the guard forces the move) | see below |
+| Arm | Run | Wrong move | Other |
+|---|---|---|---|
+| Model alone (no tools) | `20261202-162110-2e0e55e` | 110 of 180 (61%) | 45% of answers state numbers with no source |
+| Model with the SQL tool, no guard | `20261202-173957-9df1d43` | 0 of 180 (2 of 180 in the earlier run) | 9 of 679 claims would be blocked |
+| Full system | `20261202-173558-9df1d43` | 0 of 180 by construction (the guard forces the move) | see below |
 
-What the guard had to do in the full system:
+What the guard had to do in the full system (flash-lite on these clear spots):
 
-- First draft passed in 65 of 180 runs (pass@1 36%); all three runs passed on 8 of 60 spots (pass^3 13%).
-- First draft blocked in 115 of 180 (64%). Reasons: wrong column 81, invented number 54, uninformative 3.
-- After the one retry: 37 passed, 74 were shown with only their verified claims, and 4 (2%) fell
-  back to the template written by code.
-- Invented numbers caught over all drafts: 92. No wrong move and no unverified number was shown.
-- The first-draft pass rate was 63% in the run of the day before (`20261202-013618-7ac07e0`,
-  different gold spots and an earlier prompt). The new invented-number blocks have not been
-  diagnosed yet.
+- First draft passed in 171 of 180 runs (pass@1 95%); all three runs passed on 52 of 60 spots (pass^3 87%).
+- First draft blocked in 9 of 180 (5%): invented number 4, wrong column 4, uninformative 2, wrong move 1.
+- After the one retry: 5 passed, 4 were shown with only their verified claims, 0 templates.
 
-**Close set**, run `20261202-165501-dd1a047`: 10 spots where the top two moves are close, 3 runs
+How the guard got there, and what it is worth:
+
+- An earlier run the same day (`20261202-171412-ee979f2`) passed only 43% of first drafts. Its
+  stored sentences showed the guard was wrong, not the coach: 73 of 78 wrong-column blocks were
+  true price sentences ("the pot odds require 25% equity to call"), and 47 of 49 invented numbers
+  were the 3 BB all-in margin copied from the headline. The guard now reads the price of a call
+  apart from the player's own equity, and rule constants are rows of a `rules` table.
+- Hand check of the no-guard arm (flash with the SQL tool): all 9 blocked claims were true
+  sentences citing the right cell; 6 were blocked by too strict a wording rule and 3 by design
+  (two "folding gains 0 BB", one number from another row). Of 20 random passed claims, none
+  should have been blocked. So with the SQL tool flash rarely states a wrong number; in these
+  runs the guard's measurable work is forcing the move, refusing hidden cards, and catching
+  flash-lite's slips in the full system.
+
+**Close set**, run `20261202-165501-dd1a047` (before the guard fix): 10 spots where the top two moves are close, 3 runs
 each, full system. First draft passed in 17 of 30 (57%); 1 template. These go to flash at medium
 effort and take 29 s at the median; clear spots go to flash-lite and take 5.9 s.
 
@@ -161,7 +170,7 @@ The models need Google Cloud credentials with Vertex AI access (`gcloud auth app
 - A call with a weak hand that will be hard to play later can still be rated a good move.
 - The bots are simple rules with deliberate leaks. That is what the coach teaches you to spot.
 - Close decisions take about 30 s to explain. The best move itself is always shown at once.
-- The coach's first draft is blocked more often than not; what you see is what passed the guard.
+- The guard still blocks some true sentences on wording (6 of 679 claims in the hand-checked run).
 - A session is saved when a hand ends, so a table can be restored only after its first finished hand.
   Sessions saved before December 2, 2026 come back without their hand log.
 - One server instance keeps live tables in memory; the daily caps on coach turns reset when it restarts.

@@ -178,10 +178,17 @@ Every number the coach says comes from a SQL query, and the coach can never see 
   gets 59% and 81%, so the agent does not beat code.
 - 260 tests.
 
+## Done (Dec 2, later): guard diagnosis and fix
+- Eval records now keep blocked sentences and citations; the no-guard arm keeps whole answers.
+- Run `20261202-171412-ee979f2` (full arm, 43% first-draft pass) showed two guard false positives:
+  price-as-needed-equity sentences and the 3 BB constant. Fixed in `9df1d43` (price vs actual
+  equity, `rules` table, "calling range" / "no more betting" not read as the player's move).
+- After the fix: full arm `20261202-173558-9df1d43` 95% first-draft pass, 0 templates; no-guard arm
+  `20261202-173957-9df1d43` 0 wrong moves, 9 of 679 claims blocked, none of them a false statement.
+
 ## Open
-- The full system's first-draft pass rate fell from 63% (run `20261202-013618-7ac07e0`) to 36%,
-  with invented-number blocks going from 0 to 54 first drafts. Not diagnosed: eval records keep
-  the reasons but not the blocked sentences. Store the details, find the cause, rerun the full arm.
+- Close set has not been rerun since the guard fix.
+- Remaining guard false positives: "fold" or "of his range" next to a %, "get called", "requires you to win".
 - Engagement features: challenge a friend (needs deals that don't shift with the hero's moves),
   badges, progress page, share card.
 - Prompt hill-climbing write-up, `submission.json`.
