@@ -1,0 +1,93 @@
+{
+ "run_id": "20261202-181255-506b5e7",
+ "timestamp": "2026-12-02T18:12:55+00:00",
+ "git_commit": "506b5e7",
+ "git_dirty": false,
+ "set": "close",
+ "spots": 10,
+ "repeats": 3,
+ "arms": [
+  "full"
+ ],
+ "model": "vertex_ai/gemini-3.5-flash",
+ "close_effort": "medium",
+ "parallel": 3,
+ "langfuse_session": null,
+ "spot_ids": [
+  "c01",
+  "c02",
+  "c03",
+  "c04",
+  "c05",
+  "c06",
+  "c07",
+  "c08",
+  "c09",
+  "c10"
+ ],
+ "status": "complete",
+ "completion": "runner",
+ "wall_seconds": {
+  "full": 367.2
+ },
+ "ended": "2026-12-02T18:19:03+00:00",
+ "arms_summary": [
+  {
+   "arm": "full",
+   "spots": 10,
+   "repeats": 3,
+   "runs": 30,
+   "answered": 30,
+   "pass_means": "first draft not blocked",
+   "pass@1": "23/30 (77%)",
+   "pass^3": "6/10 (60%)",
+   "model_requests": 145,
+   "input_tokens": 408281,
+   "output_tokens": 136677,
+   "cost_usd": 1.66,
+   "seconds_median": 26.5,
+   "seconds_max": 99.7,
+   "request_seconds_median": 25.75,
+   "queue_seconds_median": 0.0,
+   "queue_seconds_max": 0.0,
+   "backoff_seconds_total": 0,
+   "provider_errors": 0,
+   "rate_limited_429": 0,
+   "wrong_moves_shown": "0/30 (0%)",
+   "first_draft_block_rate": "7/30 (23%)",
+   "first_draft_reasons": {
+    "uninformative": 6,
+    "bad_citation": 1
+   },
+   "template_fallback_rate": "1/30 (3%)",
+   "invented_numbers_caught": 0,
+   "wrong_moves_caught": 0,
+   "wrong_columns_caught": 0,
+   "wrong_rows_caught": 0,
+   "by_route": {
+    "close:gemini-3.5-flash:medium:passed": 23,
+    "close:gemini-3.5-flash:medium:retried": 6,
+    "close:None:None:template": 1
+   },
+   "latency_by_route": {
+    "close:gemini-3.5-flash:medium": {
+     "runs": 29,
+     "first_draft_pass": "23/29 (79%)",
+     "seconds_median": 25.77,
+     "seconds_max": 72.16,
+     "request_seconds_median": 25.32,
+     "queue_seconds_max": 0.0
+    },
+    "close:None:None": {
+     "runs": 1,
+     "first_draft_pass": "0/1 (0%)",
+     "seconds_median": 99.7,
+     "seconds_max": 99.7,
+     "request_seconds_median": 99.66,
+     "queue_seconds_max": 0.0
+    }
+   },
+   "wall_seconds": 367.2
+  }
+ ]
+}

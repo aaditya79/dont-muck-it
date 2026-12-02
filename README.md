@@ -128,9 +128,22 @@ How the guard got there, and what it is worth:
   runs the guard's measurable work is forcing the move, refusing hidden cards, and catching
   flash-lite's slips in the full system.
 
-**Close set**, run `20261202-165501-dd1a047` (before the guard fix): 10 spots where the top two moves are close, 3 runs
-each, full system. First draft passed in 17 of 30 (57%); 1 template. These go to flash at medium
-effort and take 29 s at the median; clear spots go to flash-lite and take 5.9 s.
+**Close set**, run `20261202-181255-506b5e7`: 10 spots where the top two moves are close, 3 runs
+each, full system, on flash at medium effort. First draft passed in 23 of 30 (77%, pass^3 6 of 10);
+6 passed on the retry and 1 fell back to the template. Six of the seven blocks were the
+"folding gains 0 BB" rule firing where the best move was a call and the coach compared it with
+folding. Median 26 s, against 3.5 s for clear spots on flash-lite.
+
+Models: the model-alone and no-guard arms run on gemini-3.5-flash with no reasoning effort set.
+The full system routes by how close the spot is: all 60 gold spots are clear and went to
+gemini-3.5-flash-lite, and all 10 close spots went to gemini-3.5-flash at medium effort. So the
+no-guard and full-system rows above are different models, not the same model with and without
+the guard.
+
+Hand check of the 9 blocked first drafts in the full-system gold run: 1 was a wrong move
+(raise to 3 BB where all in was best), 3 were true sentences that did not state the number of
+the cell they cited, 2 were "folding gains 0 BB", and 3 were true sentences blocked on wording
+(two of those wordings pass since `506b5e7`). No draft stated a false number.
 
 **Scout**, `evals/results/scout-20261202-170102-842226c.txt`: 20 mystery tables, 75 bots of known
 style. The Scout names the right style for 57% of bots after 16 hands and 73% after 40 (guessing
@@ -169,8 +182,9 @@ The models need Google Cloud credentials with Vertex AI access (`gcloud auth app
   in is recommended only when it leads by 3 BB or more.
 - A call with a weak hand that will be hard to play later can still be rated a good move.
 - The bots are simple rules with deliberate leaks. That is what the coach teaches you to spot.
-- Close decisions take about 30 s to explain. The best move itself is always shown at once.
-- The guard still blocks some true sentences on wording (6 of 679 claims in the hand-checked run).
+- Close decisions take about 26 s to explain. The best move itself is always shown at once.
+- The guard still blocks some true sentences: comparing a call with "folding gains 0 BB", and a
+  number quoted from a row other than the cited one. Its rules were frozen on Dec 2.
 - A session is saved when a hand ends, so a table can be restored only after its first finished hand.
   Sessions saved before December 2, 2026 come back without their hand log.
 - One server instance keeps live tables in memory; the daily caps on coach turns reset when it restarts.

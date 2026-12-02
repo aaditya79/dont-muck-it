@@ -186,9 +186,13 @@ Every number the coach says comes from a SQL query, and the coach can never see 
 - After the fix: full arm `20261202-173558-9df1d43` 95% first-draft pass, 0 templates; no-guard arm
   `20261202-173957-9df1d43` 0 wrong moves, 9 of 679 claims blocked, none of them a false statement.
 
+- Six more true wordings unblocked and the guard frozen in `506b5e7` (266 tests). Close set rerun
+  `20261202-181255-506b5e7`: 77% first-draft pass, 1 template, 26 s median, $1.66.
+
 ## Open
-- Close set has not been rerun since the guard fix.
-- Remaining guard false positives: "fold" or "of his range" next to a %, "get called", "requires you to win".
+- Guard is frozen. Known cost: "folding yields 0 BB" is blocked even as a comparison on call spots
+  (6 of 30 close-set first drafts).
+- The no-guard arm (flash) and the full system on gold spots (flash-lite) are different models.
 - Engagement features: challenge a friend (needs deals that don't shift with the hero's moves),
   badges, progress page, share card.
 - Prompt hill-climbing write-up, `submission.json`.
