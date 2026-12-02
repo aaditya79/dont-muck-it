@@ -45,6 +45,7 @@ from agents.models.interface import Model
 from openai.types.shared import Reasoning
 from pydantic import BaseModel, Field
 
+import caps
 import flow_guard
 import leaks
 import tracing
@@ -416,7 +417,7 @@ async def _run_agent(route: Route, make_model: Callable[[str], Model], prompt: s
     raise last_error
 
 
-async def _guarded(route: Route, make_model, prompt: str, ctx: CoachContext):
+async def _guarded(route: Route, make_model, prompt: str, ctx: CoachContext, visitor: str | None = None):
     """Ask, let the guard check, retry once with the reasons, then keep what verified.
 
     Returns (claims or None, status, blocked answers, error).
@@ -424,6 +425,10 @@ async def _guarded(route: Route, make_model, prompt: str, ctx: CoachContext):
     blocked = []
     if os.environ.get("COACH") == "off":  # play without any model calls
         return None, "template", blocked, "The coach is switched off (COACH=off)."
+    over = caps.take(visitor)
+    if over:  # this visitor, or everybody together, has used today's coach turns
+        tracing.note("visitor cap reached", warning=True, reason=over)
+        return None, "template", blocked, over
     for attempt in (1, 2):
         try:
             output = await _run_agent(route, make_model or litellm_model, prompt, ctx)
@@ -472,7 +477,7 @@ def _traced(trace: tracing.Turn, result: Coaching) -> Coaching:
 
 
 async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Model] | None = None,
-                 session_id: str | None = None) -> Coaching:
+                 session_id: str | None = None, visitor: str | None = None) -> Coaching:
     """Coach one spot. For 'review', call spot.choose() or spot.grade() first.
 
     `make_model` turns a model name into a model; tests pass one that returns stubs.
@@ -481,7 +486,7 @@ async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Mod
     ctx = CoachContext(spot, mode, Ledger(spot.con))
     prompt = "Give your hint for this spot." if mode == "hint" else "Review the move the player just made."
     with tracing.turn(mode, session_id, spot.info.hand, route.models[0].split("/")[-1], route.effort, prompt) as trace:
-        claims, status, blocked, error = await _guarded(route, make_model, prompt, ctx)
+        claims, status, blocked, error = await _guarded(route, make_model, prompt, ctx, visitor)
         best = spot.best
         info = _info(ctx, route, status, started, hand=spot.info.hand, street=STREETS[spot.info.street])
         return _traced(trace, _finish(Coaching(
@@ -491,7 +496,7 @@ async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Mod
 
 async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players: str = "",
                           spot: Spot | None = None, make_model: Callable[[str], Model] | None = None,
-                          session_id: str | None = None) -> Coaching:
+                          session_id: str | None = None, visitor: str | None = None) -> Coaching:
     """Answer a free-form question about the session from the tables in `con`."""
     started = time.perf_counter()
     ctx = CoachContext(spot, "ask", Ledger(con), players)
@@ -502,12 +507,14 @@ async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players
             tracing.note("gate: refused", warning=True, refusal=refusal)
             return _traced(trace, _finish(Coaching(None, None, refusal, [], "gated", [],
                                                    info=_info(ctx, ASK_ROUTE, "gated", started))))
-        claims, status, blocked, error = await _guarded(ASK_ROUTE, make_model, f"The player asks: {question.strip()}", ctx)
+        claims, status, blocked, error = await _guarded(ASK_ROUTE, make_model, f"The player asks: {question.strip()}", ctx, visitor)
         refused = any(q.refused and q.refused.startswith("blocked source") for q in ctx.ledger.queries)
         if refused or (not claims and flow_guard.asks_for_hidden_cards(question)):
             line = HIDDEN_CARDS
         elif claims:
             line = "Here is what this session's tables show."
+        elif error in caps.REASONS:
+            line = error
         elif status == "template":
             line = "I couldn't get a checked answer to that. Try asking it another way."
         else:
@@ -517,7 +524,8 @@ async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players
 
 
 async def film_study(con: duckdb.DuckDBPyConnection, first_hand: int, last_hand: int, players: str = "",
-                     make_model: Callable[[str], Model] | None = None, session_id: str | None = None) -> Coaching:
+                     make_model: Callable[[str], Model] | None = None, session_id: str | None = None,
+                     visitor: str | None = None) -> Coaching:
     """A background review of hands first_hand..last_hand, for the player's inbox.
 
     Same SQL tool and flow guard as a question. Only verified claims come back; if none do,
@@ -527,7 +535,7 @@ async def film_study(con: duckdb.DuckDBPyConnection, first_hand: int, last_hand:
     ctx = CoachContext(None, "film", Ledger(con), players)
     prompt = f"Write the film study for hands {first_hand} to {last_hand}."
     with tracing.turn("film", session_id, last_hand, FILM_ROUTE.models[0].split("/")[-1], None, prompt) as trace:
-        claims, status, blocked, error = await _guarded(FILM_ROUTE, make_model, prompt, ctx)
+        claims, status, blocked, error = await _guarded(FILM_ROUTE, make_model, prompt, ctx, visitor)
         line = f"Film study: hands {first_hand} to {last_hand}"
         return _traced(trace, _finish(Coaching(None, None, line, claims or [], status, ctx.ledger.queries, blocked,
                                                error, _info(ctx, FILM_ROUTE, status, started))))

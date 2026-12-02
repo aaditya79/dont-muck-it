@@ -632,6 +632,7 @@ function coachCard(c) {
     blocked.forEach((p) => d.append(el("div", "query", `${p.reason.replace("_", " ")}: ${p.detail}`)));
     box.append(d);
   }
+  if (c.notice && c.kind !== "ask") box.append(el("p", "memory", c.notice));
   const [cls, label] = STATUS[c.status];
   const foot = el("p", "coach-foot");
   if (!(c.kind === "ask" && c.status === "passed" && !c.claims.length)) foot.append(el("span", cls, label));

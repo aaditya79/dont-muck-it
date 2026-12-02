@@ -39,7 +39,7 @@ def slow_coach(monkeypatch):
     """A coach that waits until told to answer, and records every run that was started."""
     runs = []
 
-    async def advise(sp: Spot, mode: str = "hint", make_model=None, session_id=None):
+    async def advise(sp: Spot, mode: str = "hint", make_model=None, session_id=None, visitor=None):
         run = {"mode": mode, "hand": sp.info.hand, "street": sp.info.street, "state": "running"}
         runs.append(run)
         try:

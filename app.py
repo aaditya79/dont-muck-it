@@ -33,6 +33,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import caps
 import coach
 import leaks
 import scout
@@ -171,7 +172,7 @@ def _play_bots(table: Table) -> list[dict]:
 def _start_coach(s: Session, kind: str, sp: spot.Spot) -> None:
     """Start a coach run for this spot, replacing any older run of the same kind."""
     _stop_coach(s, kind)
-    task = asyncio.create_task(coach.advise(sp, kind, session_id=s.sid))
+    task = asyncio.create_task(coach.advise(sp, kind, session_id=s.sid, visitor=s.player))
 
     def keep_record(done: asyncio.Task) -> None:
         if not done.cancelled() and not done.exception():
@@ -217,7 +218,7 @@ def _maybe_film(s: Session) -> None:
 
     async def run() -> None:
         try:
-            result = await coach.film_study(con, first, last, _players(s), session_id=s.sid)
+            result = await coach.film_study(con, first, last, _players(s), session_id=s.sid, visitor=s.player)
             s.turns.append(result.record())
             if not result.claims:
                 return  # nothing verified: post nothing
@@ -253,6 +254,8 @@ def _maybe_scout(s: Session) -> None:
 
     async def run() -> None:
         try:
+            if caps.take(s.player):
+                return  # over today's limit: keep the old assumption
             s.reads.update(await scout.scout_table(s.table))
         except Exception:  # a failed read just leaves the old assumption in place
             log.exception("Scout failed for session %s", s.sid)
@@ -287,6 +290,7 @@ def _coach_json(kind: str, c: coach.Coaching) -> dict:
         "blocked": [[{"reason": p.reason, "detail": p.detail} for p in answer] for answer in c.blocked],
         "model": c.info["model"], "effort": c.info["effort"], "route": c.info["route"],
         "seconds": c.info["seconds"],
+        "notice": c.error if c.error in caps.REASONS else None,  # today's coach limit was reached
     }
 
 
@@ -397,7 +401,7 @@ async def ask(sid: str, body: Question):
         solved = s.solved if s.table.actor == HUMAN else None
         con = solved.con if solved else await asyncio.to_thread(
             spot.session_database, s.table, s.decisions, s.memory, _scouting(s))
-        result = await coach.answer_question(con, body.question, _players(s), solved, session_id=s.sid)
+        result = await coach.answer_question(con, body.question, _players(s), solved, session_id=s.sid, visitor=s.player)
         s.turns.append(result.record())
         return _coach_json("ask", result)
     finally:
