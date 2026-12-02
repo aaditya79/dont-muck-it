@@ -107,3 +107,10 @@ def test_policy_never_folds_for_free():
             dist = bots.policy(style, s, bots.Situation(1, 0, 400, 0, True))
             assert dist["fold"] == 0
             assert abs(sum(dist.values()) - 1) < 1e-6
+
+
+def test_a_showdown_result_names_each_shown_hand():
+    from poker.strength import made_hand
+    assert made_hand(["Ah", "Kd"], ["As", "7c", "2d", "9h", "Js"]) == "a pair"
+    assert made_hand(["Ah", "Kh"], ["2h", "7h", "9h", "Jc", "Js"]) == "a flush"
+    assert made_hand(["3c", "4d"], ["As", "7c", "2d", "9h", "Js"]) == "high card"

@@ -111,6 +111,18 @@ def board_strength_table(board: tuple[str, ...]) -> dict[tuple[str, str], float]
     return table
 
 
+_MADE = {"High Card": "high card", "Pair": "a pair", "Two Pair": "two pair", "Three of a Kind": "three of a kind",
+         "Straight": "a straight", "Flush": "a flush", "Full House": "a full house", "Four of a Kind": "four of a kind",
+         "Straight Flush": "a straight flush", "Royal Flush": "a royal flush"}
+
+
+def made_hand(hole: list[str], board: list[str]) -> str:
+    """The name of the best five-card hand, for the result line ("a pair", "two pair", "a flush")."""
+    rank = _EVAL.evaluate([Card.new(c) for c in board], [Card.new(c) for c in hole])
+    name = _EVAL.class_to_string(_EVAL.get_rank_class(rank))
+    return _MADE.get(name, name.lower())
+
+
 def strength(hole: tuple[str, str], board: tuple[str, ...]) -> float:
     if not board:
         return preflop_strength(*hole)

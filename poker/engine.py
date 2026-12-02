@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pokerkit import Automation, NoLimitTexasHoldem
 
 from poker import bots
-from poker.strength import DECK, strength
+from poker.strength import DECK, made_hand, strength
 
 SMALL_BLIND, BIG_BLIND = 50, 100
 STARTING_BB = 100
@@ -320,6 +320,8 @@ class Table:
             "showdown": showdown,
             "shown": {s: list(self.hand.hole[s]) for s in live} if showdown else {},
             "board": self.hand.board,
+            "made": {s: made_hand(self.hand.hole[s], self.hand.board) for s in live}
+                    if showdown and len(self.hand.board) == 5 else {},
         }
         self._log("end", None, street=3 if showdown else (self.hand.events[-1]["street"]),
                   winners=self.hand.result["winners"])

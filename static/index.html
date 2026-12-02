@@ -87,7 +87,9 @@ header .name { font-weight: 800; font-size: 20px; margin-right: auto; letter-spa
 .menu > summary::-webkit-details-marker { display: none; }
 .menu-body { position: absolute; right: 0; top: 48px; width: 280px; background: var(--slate-2); border: 1px solid #3c4852; border-radius: 12px;
   padding: 12px; display: grid; gap: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.5); }
-.menu-body .label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 0 0 4px; }
+.menu-body .label { font-size: 13px; color: var(--muted); margin: 0 0 4px; }
+.menu-body .fine { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+.menu-body #unit-toggle { width: 100%; }
 .menu-body code { display: block; font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; color: var(--chalk);
   background: rgba(0,0,0,.28); padding: 6px 8px; border-radius: 6px; }
 .menu-body form { display: flex; gap: 8px; }
@@ -109,6 +111,16 @@ main { position: relative; display: flex; flex-direction: column; min-height: 0;
 .pot { margin-top: 8px; min-height: 30px; display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px;
   background: rgba(0,0,0,.28); padding: 4px 12px 4px 8px; border-radius: 999px; }
 .pot:empty { visibility: hidden; }
+.result-banner { position: absolute; left: 50%; top: 67%; transform: translate(-50%, -50%); z-index: 3; max-width: 80%; text-align: center;
+  background: rgba(20, 26, 31, .92); border: 1px solid #55636e; border-radius: 12px; padding: 8px 16px; font-weight: 700; font-size: 17px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: deal .3s ease-out backwards; }
+.result-banner.mine { border-color: var(--good); color: #b9ecd0; }
+/* Board cards: rank and suit in the corner, one large suit in the middle, so a 10 has room. */
+.board .card .corner { font-size: 16px; top: 5px; left: 6px; }
+.board .card .r { display: none; }
+.board .card .s { font-size: 34px; margin-top: 16px; }
+.bbtip { margin: 0; font-size: 13px; background: var(--slate-2); border: 1px solid var(--brass); border-radius: 8px; padding: 6px 8px 6px 12px; display: flex; align-items: center; gap: 12px; }
+.bbtip .ghost { padding: 2px 10px; font-size: 13px; }
 
 .card { width: 56px; height: 80px; border-radius: 7px; background: linear-gradient(#fffefb, #f1eee5); color: var(--black-suit);
   box-shadow: 0 2px 6px rgba(0,0,0,.45); display: grid; place-items: center; position: relative;
@@ -136,14 +148,15 @@ main { position: relative; display: flex; flex-direction: column; min-height: 0;
 .plate .pos { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: rgba(232,237,233,.14); color: var(--chalk); flex: none; }
 .plate .stack { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .plate .style { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plate .scout { font-size: 12px; color: var(--brass); border: 1px dashed rgba(217,169,63,.6); border-radius: 999px; padding: 0 7px; cursor: help; white-space: nowrap; }
+.plate .scout { max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-size: 12px; color: var(--brass); border: 1px dashed rgba(217,169,63,.6); border-radius: 999px; padding: 0 7px; cursor: help; white-space: nowrap; }
 .tag { position: absolute; left: 50%; bottom: -11px; transform: translateX(-50%); font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px;
   white-space: nowrap; background: var(--card); color: var(--slate); box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .tag.fold { background: #4a5560; color: var(--chalk); }
 .tag.raise { background: var(--brass); }
 .seat.acting .plate { border-color: var(--brass); animation: glow 1.6s ease-in-out infinite; }
 @keyframes glow { 0%, 100% { box-shadow: 0 0 0 2px rgba(217,169,63,.35), 0 0 14px rgba(217,169,63,.25); } 50% { box-shadow: 0 0 0 3px rgba(217,169,63,.6), 0 0 26px rgba(217,169,63,.5); } }
-.seat.folded { opacity: .6; }
+.seat.folded { opacity: .8; }
+.seat.folded .cards { opacity: .6; }
 .seat.folded .plate { background: #222a31; }
 .seat.winner .plate { border-color: var(--good); box-shadow: 0 0 0 2px rgba(76,175,122,.5), 0 0 22px rgba(76,175,122,.35); }
 
@@ -168,7 +181,7 @@ main { position: relative; display: flex; flex-direction: column; min-height: 0;
 .act.raise { background: var(--brass); color: var(--slate); min-width: 168px; }
 .act:disabled { opacity: .4; cursor: not-allowed; }
 .act small { display: block; font-size: 13px; font-weight: 600; opacity: .85; }
-kbd { font: 600 11px ui-monospace, Menlo, monospace; padding: 1px 5px; border-radius: 4px; border: 1px solid currentColor; opacity: .7; }
+kbd { font: 600 11px ui-monospace, Menlo, monospace; padding: 1px 5px; border-radius: 4px; border: 1px solid currentColor; opacity: .88; }
 .act kbd { position: absolute; top: 6px; right: 8px; }
 .raise-box { display: grid; gap: 6px; align-content: center; background: rgba(0,0,0,.28); padding: 8px 12px; border-radius: 12px; min-width: 260px; }
 .raise-box input[type=range] { width: 100%; accent-color: var(--brass); margin: 0; }
@@ -189,7 +202,13 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
 .coach-msg.quiet { color: var(--muted); }
 
 .verdict { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
-.verdict .lead { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; width: 100%; }
+.verdict .lead { font-size: 14px; color: var(--muted); width: 100%; }
+.verdict .tap { font-size: 12px; color: var(--muted); }
+button.pill { border: 0; cursor: pointer; font-family: inherit; box-shadow: 0 3px 0 rgba(0,0,0,.35); }
+button.pill:hover { filter: brightness(1.08); }
+button.pill:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.35); }
+.act.loaded { outline: 3px solid var(--chalk); outline-offset: 3px; }
+.last-hand { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; background: var(--slate); border: 1px solid #36424c; font-size: 14px; font-weight: 600; }
 .pill { display: inline-flex; align-items: baseline; gap: 8px; padding: 8px 18px; border-radius: 999px; font-weight: 800; font-size: 24px; line-height: 1.15;
   }
 .pill.fold { background: #4a5560; color: var(--chalk); }
@@ -211,6 +230,9 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
 .bars .bar { position: absolute; top: 0; bottom: 0; background: #6f8591; border-radius: 0 4px 4px 0; min-width: 2px; }
 .bars .bar.neg { border-radius: 4px 0 0 4px; }
 .bars .bar.rec { background: var(--brass); }
+.bars .bar.cut::after { content: ""; position: absolute; top: -3px; bottom: -3px; width: 5px; right: 12px; background: var(--slate-2); transform: skewX(-24deg);
+  box-shadow: 9px 0 0 var(--slate-2); }
+.bars .bar.neg.cut::after { right: auto; left: 12px; }
 .bars .bar.chosen { outline: 2px solid var(--chalk); outline-offset: 1px; }
 .bars .val { text-align: right; color: var(--chalk); font-weight: 600; white-space: nowrap; }
 .bars .row { display: contents; cursor: default; }
@@ -236,8 +258,8 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
 .coach code { display: block; font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: rgba(0,0,0,.28);
   padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
 .coach .rows { color: var(--muted); }
-.coach .refused { color: var(--bad); font-weight: 600; }
-.coach .sub { margin: 10px 0 0; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.coach .refused { color: #f0a59b; font-weight: 600; }
+.coach .sub { margin: 10px 0 0; font-size: 13px; color: var(--muted); font-weight: 600; }
 .coach .foot { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .coach .notice { color: var(--brass); font-size: 13px; margin: 0 0 8px; }
 
@@ -327,11 +349,14 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
   .seat { width: 98px; }
   .plate .row { gap: 4px; } .plate .style { display: none; }
   .bet { font-size: 12px; }
+  .plate .scout { font-size: 11px; padding: 0 5px; white-space: normal; border-radius: 8px; line-height: 1.25; }
   .plate { padding: 4px 6px 6px; } .plate .who { font-size: 13px; } .plate .stack { font-size: 13px; }
   .seat .cards .card { width: 34px; height: 48px; } .seat .cards .card .r { font-size: 17px; } .seat .cards .card .s { font-size: 13px; }
   .board { gap: 4px; }
   .card { width: 34px; height: 48px; } .card .r { font-size: 18px; } .card .s { font-size: 14px; } .card .corner { display: none; }
   .pot { font-size: 14px; }
+  .board .card .r { display: block; } .board .card .s { font-size: 14px; margin-top: 0; }
+  .result-banner { font-size: 14px; top: 64%; max-width: 62%; padding: 6px 12px; }
   .dock { padding: 8px 12px 12px; position: sticky; bottom: 0; z-index: 4; background: linear-gradient(transparent, var(--slate) 22%); }
   .actions { gap: 8px; }
   .act { min-width: 0; flex: 1; padding: 0 4px; height: 56px; font-size: 15px; white-space: nowrap; }
@@ -342,7 +367,7 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
   .tabpanel { overflow: visible; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card.deal, .card.flip, .seat.acting .plate, .explaining::before { animation: none; }
+  .card.deal, .card.flip, .seat.acting .plate, .explaining::before, .result-banner { animation: none; }
   * { transition: none !important; }
 }
 </style>
@@ -413,6 +438,7 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
         <button class="ghost" id="copy-sid" type="button">Copy session ID</button>
         <div><p class="label">Open another session</p>
           <form id="menu-restore"><input id="menu-restore-id" placeholder="Session ID" aria-label="Session ID to open"><button class="ghost" type="submit">Open</button></form></div>
+        <div><button class="ghost" id="unit-toggle" type="button"></button><p class="fine">Display only. In $ it is a $1/$2 table: 1 BB = $2.</p></div>
         <button class="ghost" id="new-table" type="button">New table</button>
       </div>
     </details>
@@ -426,9 +452,11 @@ dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
           <div class="board" id="board"></div>
           <div class="pot" id="pot"></div>
         </div>
+        <div class="result-banner hidden" id="result" role="status"></div>
       </div>
     </div>
     <div class="dock">
+      <p class="bbtip hidden" id="bbtip"><span><b>BB</b> = big blind, the table's minimum bet.</span> <button class="ghost" type="button">Got it</button></p>
       <dl class="math" id="math"></dl>
       <div class="actions" id="actions"></div>
     </div>
@@ -478,7 +506,17 @@ let shownKey = null;   // which explanation the Coach tab is showing
 let handBox = null;    // the current hand in the log
 let faceUp = new Set(), dealtHand = 0;  // which cards have already had their flip or deal animation
 
-function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+// Amounts are kept in BB everywhere (the coach, the flow guard, stats and saved history). The page can show
+// them as play-money dollars at a $1/$2 table (1 BB = $2): u() converts text only as it is drawn.
+let unit = localStorage.getItem("dmi_unit") === "$" ? "$" : "BB";
+const dollars = (v) => { const d = Math.round(v * 200) / 100; return "$" + (Number.isInteger(d) ? d.toLocaleString("en-US") : d.toFixed(2)); };
+function u(text) {
+  if (unit !== "$" || typeof text !== "string") return text;
+  return text.replace(/(\d[\d,]*(?:\.\d+)?) BB\b/g, (_, n) => dollars(+n.replace(/,/g, ""))).replace(/\bin BB\b/g, "in $");
+}
+const hasBB = (text) => typeof text === "string" && /\d BB\b|\bin BB\b/.test(text);
+function setText(e, text) { if (hasBB(text)) e.dataset.bb = text; else delete e.dataset.bb; e.textContent = u(text); return e; }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) setText(e, text); return e; }
 const typing = (t = document.activeElement) => !!t && t.matches && t.matches("input:not([type=range]), textarea, select");
 
 // At a mystery table a second agent, the Scout, guesses each bot's style from its public moves.
@@ -537,6 +575,7 @@ async function startGame(data) {
   localStorage.setItem("dmi_player", data.player_id);  // lets the coach remember this browser's earlier sessions
   $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
   $("sid").textContent = sid; $("menu").open = false;
+  $("bbtip").classList.toggle("hidden", !!localStorage.getItem("dmi_bb_tip"));  // shown until dismissed once
   setModeButtons(); $("log").replaceChildren(); $("answers").replaceChildren();
   said = {}; explained = data.explained || {}; waiting = new Set(); whySlots = {}; handBox = null; faceUp = new Set(); dealtHand = 0;
   (data.log || []).forEach(replayHand);  // a restored session brings its hand log back
@@ -576,6 +615,15 @@ document.querySelectorAll(".mode-toggle button").forEach((b) => (b.onclick = asy
 }));
 $("copy-sid").onclick = async () => { await navigator.clipboard.writeText(sid); toast("Session ID copied"); $("menu").open = false; };
 $("menu-restore").onsubmit = (e) => { e.preventDefault(); restore($("menu-restore-id").value.trim()); };
+function setUnitButton() { $("unit-toggle").textContent = unit === "$" ? "Show amounts in BB" : "Show amounts in play-money $"; }
+$("unit-toggle").onclick = () => {
+  unit = unit === "$" ? "BB" : "$"; localStorage.setItem("dmi_unit", unit); setUnitButton(); $("menu").open = false;
+  document.querySelectorAll("[data-bb]").forEach((e) => (e.textContent = u(e.dataset.bb)));  // text already on the page
+  if (view) render();
+  toast(unit === "$" ? "Showing play money: a $1/$2 table, 1 BB = $2" : "Showing big blinds (BB)");
+};
+setUnitButton();
+$("bbtip").querySelector("button").onclick = () => { localStorage.setItem("dmi_bb_tip", "1"); $("bbtip").classList.add("hidden"); };
 $("new-table").onclick = () => { $("menu").open = false; $("game").classList.add("hidden"); $("setup").classList.remove("hidden"); };
 document.addEventListener("click", (e) => { if ($("menu").open && !$("menu").contains(e.target)) $("menu").open = false; });
 
@@ -658,21 +706,22 @@ function render() {
     if (s.position) (upright ? under : top).append(el("span", "pos", s.position));  // a phone plate is narrow: the name gets its own line
     const read = reads[s.seat];
     if (s.style) under.append(el("span", "style", s.style));
-    else if (read) {
-      const badge = el("span", "scout", read.style + " ?");
-      badge.title = "The Scout's read, from this bot's public moves" + (read.reason ? ": " + read.reason : ".") + " A judgment, not a fact.";
-      badge.tabIndex = 0; under.append(badge);
-    }
     plate.append(top, under);
+    if (!s.style && read) {  // the Scout's guess gets its own line on the plate
+      const row = el("div", "row"), badge = el("span", "scout", read.style + " ?");
+      badge.title = "The Scout's read, from this bot's public moves" + (read.reason ? ": " + read.reason : ".") + " A judgment, not a fact.";
+      badge.tabIndex = 0; row.append(badge); plate.append(row);
+    }
     if (view.hand > 0 && s.seat === view.button) { const d = el("span", "dealer", "D"); d.setAttribute("aria-label", "Dealer button"); plate.append(d); }
-    if (said[s.seat]) plate.append(el("span", "tag " + said[s.seat].kind, said[s.seat].text));
+    const last = said[s.seat];
+    if (last) plate.append(el("span", "tag " + last.kind, last.verb + (last.amount ? " " + (unit === "$" ? dollars(last.amount / view.big_blind) : bbNum(last.amount)) : "") + (last.all_in ? " · all in" : "")));
     seat.append(plate); wrap.append(seat);
     if (s.bet > 0) {
       // On a phone the cards fill the middle, so a side seat's bet sits just under its plate.
       const b = !upright ? seatSpot(i, n, 27, 22)
         : { x: p.x + (50 - p.x) * 0.2, y: p.y + (p.y < 25 ? 15 : p.y > 75 ? -17 : 12) };
       const bet = el("div", "bet"); bet.style.left = b.x + "%"; bet.style.top = b.y + "%";
-      bet.append(chipStack(s.bet), bb(s.bet)); wrap.append(bet);
+      bet.append(chipStack(s.bet), u(bb(s.bet))); wrap.append(bet);
     }
   });
   if (view.hand) dealtHand = view.hand;
@@ -681,7 +730,10 @@ function render() {
   for (let i = view.board.length; i < 5; i++) board.append(el("div", "card slot"));
   lastBoard = view.board.length;
   const pot = $("pot"); pot.replaceChildren();
-  if (view.pot) pot.append(chipStack(view.pot), "Pot " + bb(view.pot));
+  if (view.pot) pot.append(chipStack(view.pot), u("Pot " + bb(view.pot)));
+  const banner = $("result");
+  if (view.result) { setText(banner, resultText(view.result, view.seats.map((s) => s.name))); banner.className = "result-banner" + (view.result.winners.includes(0) ? " mine" : ""); }
+  else banner.className = "result-banner hidden";
   renderActions(); renderMath();
 }
 
@@ -725,9 +777,9 @@ function renderActions() {
   const go = el("button", "act raise"), amount = el("span"), note = el("small");
   go.append(amount, note, el("kbd", "", "R"));
   const sync = () => {
-    amount.textContent = `${word} ${bb(+slider.value)}`;
+    amount.textContent = u(`${word} ${bb(+slider.value)}`);
     note.textContent = +slider.value >= lg.max_raise_to ? "all in" : "";
-    slider.setAttribute("aria-valuetext", bb(+slider.value));
+    slider.setAttribute("aria-valuetext", u(bb(+slider.value)));
   };
   slider.oninput = sync; sync();
   go.onclick = () => act("raise", +slider.value);
@@ -776,7 +828,7 @@ function openHand(number, position, cards) {
   box.append(head, lines); $("log").prepend(box);
   handBox = { box, lines, board: 0, res: head.querySelector(".res") };
 }
-function line(cls, ...parts) { const p = el("p", cls); p.append(...parts); handBox.lines.append(p); return p; }
+function line(cls, ...parts) { const p = el("p", cls); p.append(...parts.map((x) => (typeof x === "string" ? el("span", "", x) : x))); handBox.lines.append(p); return p; }
 function moveText(ev) {
   const who = ev.seat === 0 ? "You" : ev.name, mine = ev.seat === 0;
   const verb = { fold: mine ? "fold" : "folds", check: mine ? "check" : "checks", call: mine ? "call" : "calls",
@@ -797,7 +849,7 @@ function logStep(ev, board, extra = {}) {
 function gradeLine(p, n, g) {
   const bad = g.bb_lost > 0.1;
   p.append(el("span", "grade " + (bad ? "bad" : "ok"), bad ? `${g.bb_lost} BB worse` : "best move"));
-  if (bad) line("avg", `${g.bb_lost} BB worse on average than the best move (${g.best_move}).`).dataset.avg = "1";
+  if (bad) line("avg", `${g.bb_lost} BB worse on average than the best move (${g.best_move})`).dataset.avg = "1";
   const why = el("details", "why hidden"), body = el("div", "body");
   why.append(el("summary", "", "Why"), body); handBox.lines.append(why);
   whySlots[n] = { why, body }; fillWhy(n);
@@ -814,16 +866,23 @@ function fillWhy(n) {
 }
 function closeHand(result, names) {
   if (!handBox || !result) return;
-  const who = result.winners.map((s) => (s === 0 ? "You" : names[s]));
-  const won = result.payoffs[result.winners[0]], mine = result.payoffs[0] || 0;
-  const verb = who.length > 1 ? "split the pot" : who[0] === "You" ? "win the pot" : "wins the pot";
-  line("result", `${who.join(" and ")} ${verb}${result.showdown ? " at showdown" : ""} (+${bb(won)}).`);
+  const mine = result.payoffs[0] || 0;
+  line("result", resultText(result, names) + ".");
   if (result.showdown) Object.entries(result.shown).forEach(([s, cards]) => +s !== 0 && line("", `${names[s]} showed `, glyphs(cards)));
-  handBox.res.textContent = signedBB(mine / (view ? view.big_blind : 100));
+  setText(handBox.res, signedBB(mine / (view ? view.big_blind : 100)));
   handBox.res.className = "res " + (mine > 0 ? "up" : mine < 0 ? "down" : "flat");
-  if (mine > 0) handBox.lines.querySelectorAll("p[data-avg]").forEach((p) => {  // graded as worse, and it still won
-    p.textContent = p.textContent.replace(/\.$/, "") + (result.showdown ? ", even though you won this hand." : ", even though this time everyone folded.");
-  });
+  if (mine > 0) handBox.lines.querySelectorAll("p[data-avg]").forEach((p) =>   // graded as worse, and it still won
+    p.append(el("span", "", result.showdown ? ", even though you won this hand." : ", even though this time everyone folded.")));
+}
+// One line for the table banner, the Coach tab and the log: who won, how much, and how.
+function resultText(result, names) {
+  const who = result.winners.map((s) => (s === 0 ? "You" : names[s]));
+  if (!who.length) return "Nobody wins anything";
+  const won = bb(result.payoffs[result.winners[0]]), made = (result.made || {})[result.winners[0]];
+  if (who.length > 1) return `${who.join(" and ")} split the pot` + (made ? ` with ${made}` : "");
+  const verb = who[0] === "You" ? "win" : "wins";
+  if (result.showdown) return `${who[0]} ${verb} ${won}` + (made ? ` with ${made}` : " at showdown");
+  return who[0] === "You" ? `Everyone folded, you win ${won}` : `${who[0]} ${verb} ${won}, everyone else folded`;
 }
 function replayHand(h) {
   openHand(h.hand, h.position, h.cards);
@@ -843,7 +902,27 @@ const STATUS = {
 };
 const ICON_MEMORY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>';
 function coachNote(text) { shownKey = null; $("coach").replaceChildren(el("p", "coach-msg quiet", text)); }
-function coachIdle() { coachNote(mode === "hint" ? "The coach speaks up on your turn." : "The coach reviews each move after you make it."); }
+const idleText = () => (mode === "hint" ? "The coach speaks up on your turn." : "The coach reviews each move after you make it.");
+function coachIdle() { coachNote(idleText()); }
+// When a hand ends, the Coach tab says how it went in one line.
+function coachResult() {
+  const p = el("p", "last-hand", `Hand ${view.hand}: ${resultText(view.result, view.seats.map((s) => s.name))}.`);
+  $("coach").querySelector(".last-hand")?.remove();
+  if (shownKey === null) $("coach").replaceChildren(p, el("p", "coach-msg quiet", idleText())); else $("coach").prepend(p);
+}
+// The best-move pill is a button: it sets the action bar to that move and size. It never makes the move.
+function loadMove(best, key) {
+  if (busy || !view.legal || key !== `hint:${turnN}`) return;
+  let b = document.querySelector(best.move === "fold" ? ".act.fold" : ".act.call");
+  if (best.move === "raise") {
+    const slider = document.querySelector(".raise-box input[type=range]"); if (!slider) return;
+    slider.value = Math.round(best.raise_to_bb * view.big_blind); slider.dispatchEvent(new Event("input"));
+    b = document.querySelector(".act.raise");
+  }
+  if (!b || b.disabled) return;
+  b.classList.add("loaded"); b.focus({ preventScroll: true }); b.scrollIntoView({ block: "nearest", behavior: CALM ? "auto" : "smooth" });
+  setTimeout(() => b.classList.remove("loaded"), 1800);
+}
 function askCoach(kind, n) {
   const key = `${kind}:${n}`;
   if (explained[key]) return Promise.resolve({ key, c: explained[key] });
@@ -859,24 +938,34 @@ function memoryBanner(text) { const p = el("p", "memory"); p.innerHTML = ICON_ME
 function evBars(moves) {
   const box = el("div", "bars");
   box.append(el("p", "cap", "Expected gain of each legal move, in BB compared with folding"));
-  const evs = moves.map((m) => m.ev_bb), lo = Math.min(0, ...evs), hi = Math.max(0, ...evs), span = hi - lo || 1;
-  const zero = (100 * (0 - lo)) / span;
+  // The scale fits the ordinary moves. An all in far outside it is drawn cut short, with a break mark and its number.
+  const scaled = moves.filter((m) => m.size !== "all in"), evs = (scaled.length > 1 ? scaled : moves).map((m) => m.ev_bb);
+  let lo = Math.min(0, ...evs), hi = Math.max(0, ...evs);
+  const span0 = hi - lo || 1, over = (m) => m.ev_bb > hi + span0 * 0.05, under = (m) => m.ev_bb < lo - span0 * 0.05;
+  if (moves.some(over)) hi += span0 * 0.3;
+  if (moves.some(under)) lo -= span0 * 0.3;
+  const span = hi - lo || 1, zero = (100 * (0 - lo)) / span;
   moves.forEach((m) => {
-    const row = el("div", "row"), track = el("div", "track"), bar = el("div", "bar" + (m.recommended ? " rec" : "") + (m.chosen ? " chosen" : "") + (m.ev_bb < 0 ? " neg" : ""));
-    const width = (100 * Math.abs(m.ev_bb)) / span;
+    const cut = m.ev_bb > hi || m.ev_bb < lo, shown = Math.max(lo, Math.min(hi, m.ev_bb));
+    const row = el("div", "row"), track = el("div", "track");
+    const bar = el("div", "bar" + (m.recommended ? " rec" : "") + (m.chosen ? " chosen" : "") + (m.ev_bb < 0 ? " neg" : "") + (cut ? " cut" : ""));
+    const width = (100 * Math.abs(shown)) / span;
     bar.style.left = (m.ev_bb < 0 ? zero - width : zero) + "%"; bar.style.width = width + "%";
     const z = el("div", "zero"); z.style.left = zero + "%";
     track.append(bar, z);
-    row.title = `${moveName(m)}: ${signedBB(m.ev_bb)} (actions.ev_bb)` + (m.recommended ? ", the recommended move" : "") + (m.chosen ? ", your move" : "");
+    row.title = u(`${moveName(m)}: ${signedBB(m.ev_bb)} (actions.ev_bb)`) + (cut ? ", bar cut short to fit" : "") + (m.recommended ? ", the recommended move" : "") + (m.chosen ? ", your move" : "");
     row.append(el("span", "lab" + (m.recommended ? " rec" : ""), moveName(m) + (m.chosen ? " (you)" : "")), track, el("span", "val", signedBB(m.ev_bb)));
     box.append(row);
   });
-  box.setAttribute("role", "group"); box.setAttribute("aria-label", "Expected gain of each legal move: " + moves.map((m) => `${moveName(m)} ${signedBB(m.ev_bb)}`).join(", "));
+  box.setAttribute("role", "group"); box.setAttribute("aria-label", u("Expected gain of each legal move: " + moves.map((m) => `${moveName(m)} ${signedBB(m.ev_bb)}`).join(", ")));
   return box;
 }
 function showBest(best, key) {
   shownKey = key;
-  const top = el("div", "verdict"); top.append(el("span", "lead", "Best move"), pill(best.move, moveName(best.moves.find((m) => m.recommended))));
+  const top = el("div", "verdict"), name = moveName(best.moves.find((m) => m.recommended));
+  const go = el("button", `pill ${best.move}`, name); go.type = "button"; go.onclick = () => loadMove(best, key);
+  go.title = "Set the action bar to this move. It does not make the move."; go.setAttribute("aria-label", u(`Best move: ${name}. Set the action bar to it.`));
+  top.append(el("span", "lead", "Best move"), go, el("span", "tap", "tap to load it"));
   const box = [top, el("p", "means", best.headline), evBars(best.moves)];
   if (best.note) box.push(memoryBanner(best.note));
   box.push(el("p", "explaining", "The coach is explaining why…"));
@@ -900,10 +989,10 @@ function claimsBlock(c) {
   if (c.claims.length) {
     const list = el("ul", "claims");
     c.claims.forEach((claim) => {
-      const li = el("li", "", claim.text), from = el("div", "from");
+      const li = el("li"), from = el("div", "from"); li.append(el("span", "", claim.text));
       const src = el("span", "src", `${claim.table}.${claim.column}`);
       src.title = `From ${claim.table}.${claim.column}, row ${claim.row_id}`;
-      from.append(src, el("span", "value", String(claim.value)));
+      from.append(src, el("span", "value", /_bb$/.test(claim.column) && typeof claim.value === "number" ? `${claim.value} BB` : String(claim.value)));
       li.append(from); list.append(li);
     });
     box.append(list);
@@ -979,8 +1068,9 @@ async function playSteps(steps, first = {}) {
     const ev = st.event;
     if (ev.action === "board" || streetOver) said = {};
     else if (ev.seat != null && ev.action !== "end" && ev.action !== "deal") {
-      said[ev.seat] = { kind: ev.action === "bet" ? "raise" : ev.action,
-        text: { fold: "Fold", check: "Check", call: "Call", bet: "Bet " + bbNum(ev.amount), raise: "Raise " + bbNum(ev.amount) }[ev.action] + (ev.all_in ? " · all in" : "") };
+      said[ev.seat] = { kind: ev.action === "bet" ? "raise" : ev.action, all_in: ev.all_in,
+        verb: { fold: "Fold", check: "Check", call: "Call", bet: "Bet", raise: "Raise" }[ev.action],
+        amount: ev.action === "bet" || ev.action === "raise" ? ev.amount : 0 };
     }
     view = st.view; logStep(ev, view.board, i === 0 ? first : {});
     render();
@@ -1003,7 +1093,7 @@ async function deal() {
     await playSteps(data.steps);
     view = data.view;
     if (hint) myTurn(data, hint);
-    if (view.result) closeHand(view.result, view.seats.map((s) => s.name));
+    if (view.result) { closeHand(view.result, view.seats.map((s) => s.name)); coachResult(); }
   } catch (err) { toast(err.message); }
   busy = false; render();
 }
@@ -1022,7 +1112,7 @@ async function act(action, amount) {
     await playSteps(data.steps, { n, graded: data.graded });
     view = data.view;
     if (hint) myTurn(data, hint);
-    if (view.result) closeHand(view.result, view.seats.map((s) => s.name));
+    if (view.result) { closeHand(view.result, view.seats.map((s) => s.name)); coachResult(); }
   } catch (err) { toast(err.message); }
   busy = false; render();
 }
@@ -1034,7 +1124,7 @@ const NS = "http://www.w3.org/2000/svg";
 function svg(tag, attrs = {}, text) {
   const e = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  if (text != null) e.textContent = text;
+  if (text != null) e.textContent = u(text);
   return e;
 }
 const num = (v) => (Math.round(v * 100) / 100).toLocaleString("en-US");
@@ -1042,7 +1132,7 @@ const signed = (v) => (v > 0 ? "+" : "") + num(v);
 function tip(evt, html) {
   const t = $("tip");
   if (!html) return t.classList.add("hidden");
-  t.innerHTML = html; t.classList.remove("hidden");
+  t.innerHTML = u(html); t.classList.remove("hidden");
   const w = t.offsetWidth, x = evt.clientX + 14 + w > innerWidth ? evt.clientX - w - 14 : evt.clientX + 14;
   t.style.left = x + "px"; t.style.top = evt.clientY - 34 + "px";
 }
@@ -1065,7 +1155,7 @@ function lineChart(points) {  // [{hand, total, result_bb}]
   const y = (v) => T + (H - T - B) * (1 - (v - y0) / (y1 - y0 || 1));
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Running total of big blinds won, by hand" });
   ticks.forEach((t) => { g.append(svg("line", { class: t === 0 ? "zero" : "grid", x1: L, x2: W - R, y1: y(t), y2: y(t) }),
-    svg("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end" }, signed(t))); });
+    svg("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end" }, unit === "$" ? signed(t) + " BB" : signed(t))); });
   const every = Math.ceil(points.length / 8);
   points.forEach((p, i) => (i % every === 0 || i === points.length - 1) && (i === points.length - 1 || points.length - 1 - i >= every / 2) &&
     g.append(svg("text", { x: x(p.hand), y: H - 8, "text-anchor": "middle" }, "Hand " + p.hand)));
@@ -1103,12 +1193,12 @@ function barChart(rows, label, tipText) {  // horizontal bars: [{name, value}], 
 }
 function leakTable(rows, withSessions) {
   const t = el("table", "stats-table"), head = el("tr");
-  ["Habit", "When", ...(withSessions ? ["Sessions"] : []), "Times", "BB worse (avg)"].forEach((h, i) => head.append(el("th", i > 1 ? "n" : "", h)));
+  ["Habit", "When", ...(withSessions ? ["Sessions"] : []), "Times", unit === "$" ? "$ worse (avg)" : "BB worse (avg)"].forEach((h, i) => head.append(el("th", i > 1 ? "n" : "", h)));
   t.append(head);
   rows.forEach((r) => { const tr = el("tr");
     tr.append(el("td", "", "You " + r.leak), el("td", "", r.street));
     if (withSessions) tr.append(el("td", "n", r.sessions));
-    tr.append(el("td", "n", r.decisions), el("td", "n", num(r.bb_lost))); t.append(tr); });
+    tr.append(el("td", "n", r.decisions), el("td", "n", unit === "$" ? num(r.bb_lost) + " BB" : num(r.bb_lost))); t.append(tr); });
   return t;
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -1126,11 +1216,11 @@ async function openStats() {
 
   let total = 0;
   const points = d.by_hand.map((h) => ({ ...h, total: (total = Math.round((total + h.result_bb) * 100) / 100) }));
-  const line = chartBox("Chips won, hand by hand", "Running total in big blinds. This includes luck.");
+  const line = chartBox("Chips won, hand by hand", unit === "$" ? "Running total in play money. This includes luck." : "Running total in big blinds. This includes luck.");
   line.append(lineChart(points)); body.append(line);
 
   const two = el("div", "two");
-  const streets = chartBox("Where mistakes cost you", "BB worse on average than the best move, by street.");
+  const streets = chartBox("Where mistakes cost you", (unit === "$" ? "Play money" : "BB") + " worse on average than the best move, by street.");
   const lost = d.by_street.filter((r) => r.decisions);
   streets.append(lost.some((r) => r.bb_lost > 0)
     ? barChart(lost.map((r) => ({ name: `${cap(r.street)} · ${r.decisions} decision${r.decisions === 1 ? "" : "s"}`, value: r.bb_lost })),
