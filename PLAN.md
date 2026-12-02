@@ -143,6 +143,21 @@ Every number the coach says comes from a SQL query, and the coach can never see 
 - `evals/run.py`: arms `alone`, `text2sql` (no guard), `full`. Calls nothing without `--live`.
 - 204 tests.
 
+## Done (Dec 1 evening, seventh pass): eval pilot, Langfuse, Scout, film study, README draft
+- Eval pilot, run `20261202-005910-68e1f6f` (5 spots x 3 arms, 1 repeat, no 429s): alone 2/5 right
+  moves; text2sql 5/5 right, 1/5 would be blocked (wrong_column); full 4/5 first drafts passed,
+  1 trimmed (wrong_column), 0 templates. flash-lite took 7 to 77 s per spot in this run.
+- Runner: `--repeats` (default 3) for pass@1 and pass^3, one folder per run, every record stamped,
+  wrong-move rate per kind and reweighted to the natural mix, 429s counted.
+- `tracing.py`: Langfuse through the OpenInference instrumentation for the Agents SDK, own
+  TracerProvider. Root span per turn with session id, tags (mode, route, effort, first_draft,
+  status); spans for each SQL check and guard verdict. Off without keys. One live trace confirmed.
+- `scout.py`: mystery tables. Code counts public moves; one Scout run per bot in parallel names a
+  style; the solver uses the read. Not run live yet.
+- Film study inbox: every 12 hands a background coach run reviews the stretch (same tool and
+  guard as questions), posts verified claims to `players/{id}/inbox/`. Not run live yet.
+- README draft with the 3 grader tasks and the concept map. 226 tests.
+
 ## Next
 1. Ask, then run the evals live: 60 spots x 3 arms (about 60 + 240 + 240 model requests).
 5. Add-ons (name in README only if working): Scout agent for mystery tables (agent-as-tool,
