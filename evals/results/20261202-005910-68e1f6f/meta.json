@@ -1,0 +1,22 @@
+{
+ "run_id": "20261202-005910-68e1f6f",
+ "timestamp": "2026-12-02T00:59:10+00:00",
+ "git_commit": "68e1f6f",
+ "git_dirty": false,
+ "spots": 5,
+ "repeats": 1,
+ "arms": [
+  "alone",
+  "text2sql",
+  "full"
+ ],
+ "model": "vertex_ai/gemini-3.5-flash",
+ "close_effort": "medium",
+ "spot_ids": [
+  "g01",
+  "g02",
+  "g03",
+  "g04",
+  "g05"
+ ]
+}

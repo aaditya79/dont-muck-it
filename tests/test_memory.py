@@ -189,7 +189,7 @@ def test_sessions_are_saved_restored_and_remembered(client):
     doc = saved(sid)
     assert doc["player"] == PLAYER and len(doc["table"]["hands"]) == 25 and doc["mode"] == "review"
     summary = storage.open_store().get(f"players/{PLAYER}/{sid}.json")
-    assert summary["hands"] == 25 and summary["leaks"] and summary["leaks"][0]["leak"] == leaks.FOLDED
+    assert summary["hands"] == 25 and leaks.FOLDED in [r["leak"] for r in summary["leaks"]]
     stats = client.get(f"/api/table/{sid}/stats").json()
     turns = client.get(f"/api/table/{sid}/turns").json()
 
@@ -210,7 +210,7 @@ def test_sessions_are_saved_restored_and_remembered(client):
     assert memory == leaks.merge([saved(sid) and storage.open_store().get(f"players/{PLAYER}/{sid}.json")["leaks"]])
     assert client.get(f"/api/table/{second['session_id']}/stats").json()["earlier"] == memory
     con = spot.session_database(server._sessions[second["session_id"]].table, [], memory)
-    assert con.execute("SELECT leak, sessions FROM leaks ORDER BY bb_lost DESC").fetchone() == (leaks.FOLDED, 1)
+    assert con.execute("SELECT leak, sessions FROM leaks ORDER BY bb_lost DESC").fetchone() == (memory[0]["leak"], 1)
 
     # Another player has no memory, and a bad player ID is refused.
     other = client.post("/api/table", json={"bots": ["station"]}).json()

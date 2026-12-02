@@ -23,6 +23,7 @@ import logging
 import re
 import secrets
 import time
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from pydantic import BaseModel, Field
 import coach
 import leaks
 import storage
+import tracing
 from poker import bots, spot
 from poker.engine import HUMAN, Table
 
@@ -41,7 +43,16 @@ ROOT = Path(__file__).parent
 COACH_WAIT_SECONDS = 90
 MEMORY_SESSIONS = 30  # earlier sessions read for a player's memory
 log = logging.getLogger("app")
-app = FastAPI(title="Don't Muck It")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    tracing.setup()  # on only when the Langfuse keys are set
+    yield
+    tracing.shutdown()
+
+
+app = FastAPI(title="Don't Muck It", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 
@@ -148,7 +159,7 @@ def _play_bots(table: Table) -> list[dict]:
 def _start_coach(s: Session, kind: str, sp: spot.Spot) -> None:
     """Start a coach run for this spot, replacing any older run of the same kind."""
     _stop_coach(s, kind)
-    task = asyncio.create_task(coach.advise(sp, kind))
+    task = asyncio.create_task(coach.advise(sp, kind, session_id=s.sid))
 
     def keep_record(done: asyncio.Task) -> None:
         if not done.cancelled() and not done.exception():
@@ -310,7 +321,7 @@ async def ask(sid: str, body: Question):
         players = "; ".join(
             f"{seat['name']} (seat {seat['seat']}" + (f", {seat['style']}" if seat["style"] else "") + ")"
             for seat in s.table.view()["seats"])
-        result = await coach.answer_question(con, body.question, players, solved)
+        result = await coach.answer_question(con, body.question, players, solved, session_id=s.sid)
         s.turns.append(result.record())
         return _coach_json("ask", result)
     finally:

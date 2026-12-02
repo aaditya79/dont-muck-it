@@ -3,6 +3,7 @@
 import pytest
 
 import coach
+import tracing
 
 
 @pytest.fixture(autouse=True)
@@ -13,5 +14,6 @@ def no_live_models(monkeypatch, tmp_path):
         raise AssertionError(f"A test tried to build the live model {name}.")
     monkeypatch.setattr(coach, "litellm_model", refuse)
     monkeypatch.setattr(coach, "BACKOFF_SECONDS", (0, 0))
+    monkeypatch.setattr(tracing, "setup", lambda provider=None: False)  # the app never traces in tests
     monkeypatch.delenv("COACH", raising=False)
     monkeypatch.delenv("COACH_LOG", raising=False)

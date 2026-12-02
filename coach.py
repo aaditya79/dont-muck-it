@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field
 
 import flow_guard
 import leaks
+import tracing
 from flow_guard import Claim, Ledger, Problem, Query
 from poker.engine import STREETS
 from poker.spot import TABLES, Spot, describe
@@ -62,7 +63,7 @@ HIDDEN_CARDS = ("I can't see the bots' hidden cards. They are a blocked source, 
                 "so the flow guard refuses any query that tries to read them.")
 log = logging.getLogger("coach")
 
-set_tracing_disabled(True)     # the SDK's default exporter needs an OpenAI key; Langfuse comes later
+set_tracing_disabled(True)     # the SDK's default exporter needs an OpenAI key; tracing.setup() turns ours on
 
 
 class Advice(BaseModel):
@@ -157,7 +158,12 @@ def run_sql(ctx: RunContextWrapper[CoachContext], sql: str) -> str:
 
     Returns the rows as JSON. Each row has a "row" id such as "q1.r2" to cite.
     """
-    return ctx.context.ledger.tool_result(sql)
+    ledger = ctx.context.ledger
+    before, result = len(ledger.queries), ledger.tool_result(sql)
+    for q in ledger.queries[before:]:  # in the trace: what was asked and whether the guard let it run
+        tracing.note("sql refused" if q.refused else "sql check", warning=bool(q.refused or q.error),
+                     query=q.id, sql=q.sql, refused=q.refused, error=q.error, rows=len(q.rows), tables=sorted(q.tables))
+    return result
 
 
 def _schema() -> str:
@@ -269,6 +275,10 @@ def flow_guardrail(ctx: RunContextWrapper[CoachContext], agent: Agent, output: A
         verdict = flow_guard.check_answer(c.ledger, output.claims)
     else:
         verdict = flow_guard.check_advice(c.spot, c.ledger, output.move, output.raise_to_bb, output.claims)
+    tracing.note("flow guard: passed" if verdict.clean else "flow guard: blocked", warning=not verdict.clean,
+                 passed=verdict.clean, move_ok=verdict.move_ok, claims=len(output.claims),
+                 claims_verified=len(verdict.verified), reasons=sorted({p.reason for p in verdict.problems}),
+                 problems=[p.detail for p in verdict.problems])
     return GuardrailFunctionOutput(output_info=verdict, tripwire_triggered=not verdict.clean)
 
 
@@ -416,7 +426,16 @@ def _info(ctx: CoachContext, route: Route, status: str, started: float, **where)
             "provider_errors": 0, "rate_limited": 0, **ctx.tokens}
 
 
-async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Model] | None = None) -> Coaching:
+def _traced(trace: tracing.Turn, result: Coaching) -> Coaching:
+    """Close the turn's trace with how it went."""
+    answered = result.status not in ("template", "gated") or result.blocked
+    first_draft = "block" if result.blocked else "pass" if answered else "none"
+    trace.finish(first_draft, result.status, {"headline": result.headline, "claims": [c.text for c in result.claims]})
+    return result
+
+
+async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Model] | None = None,
+                 session_id: str | None = None) -> Coaching:
     """Coach one spot. For 'review', call spot.choose() or spot.grade() first.
 
     `make_model` turns a model name into a model; tests pass one that returns stubs.
@@ -424,31 +443,37 @@ async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Mod
     started, route = time.perf_counter(), pick_route(spot)
     ctx = CoachContext(spot, mode, Ledger(spot.con))
     prompt = "Give your hint for this spot." if mode == "hint" else "Review the move the player just made."
-    claims, status, blocked, error = await _guarded(route, make_model, prompt, ctx)
-    best = spot.best
-    info = _info(ctx, route, status, started, hand=spot.info.hand, street=STREETS[spot.info.street])
-    return _finish(Coaching(best["move"], best["raise_to_bb"], headline(spot, mode),
-                            template_claims(spot) if claims is None else claims,
-                            status, ctx.ledger.queries, blocked, error, info, memory_note(spot, mode)))
+    with tracing.turn(mode, session_id, spot.info.hand, route.models[0].split("/")[-1], route.effort, prompt) as trace:
+        claims, status, blocked, error = await _guarded(route, make_model, prompt, ctx)
+        best = spot.best
+        info = _info(ctx, route, status, started, hand=spot.info.hand, street=STREETS[spot.info.street])
+        return _traced(trace, _finish(Coaching(
+            best["move"], best["raise_to_bb"], headline(spot, mode), template_claims(spot) if claims is None else claims,
+            status, ctx.ledger.queries, blocked, error, info, memory_note(spot, mode))))
 
 
 async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players: str = "",
-                          spot: Spot | None = None, make_model: Callable[[str], Model] | None = None) -> Coaching:
+                          spot: Spot | None = None, make_model: Callable[[str], Model] | None = None,
+                          session_id: str | None = None) -> Coaching:
     """Answer a free-form question about the session from the tables in `con`."""
     started = time.perf_counter()
     ctx = CoachContext(spot, "ask", Ledger(con), players)
-    refusal = flow_guard.gate(question)
-    if refusal:  # turned away in code: no model call, no queries
-        return _finish(Coaching(None, None, refusal, [], "gated", [], info=_info(ctx, ASK_ROUTE, "gated", started)))
-    claims, status, blocked, error = await _guarded(ASK_ROUTE, make_model, f"The player asks: {question.strip()}", ctx)
-    refused = any(q.refused and q.refused.startswith("blocked source") for q in ctx.ledger.queries)
-    if refused or (not claims and flow_guard.asks_for_hidden_cards(question)):
-        line = HIDDEN_CARDS
-    elif claims:
-        line = "Here is what this session's tables show."
-    elif status == "template":
-        line = "I couldn't get a checked answer to that. Try asking it another way."
-    else:
-        line = "This session's tables don't have an answer to that."
-    return _finish(Coaching(None, None, line, claims or [], status, ctx.ledger.queries, blocked, error,
-                            _info(ctx, ASK_ROUTE, status, started)))
+    hand, shown = spot.info.hand if spot else None, question.strip()[:flow_guard.MAX_QUESTION_CHARS]
+    with tracing.turn("question", session_id, hand, ASK_ROUTE.models[0].split("/")[-1], None, shown) as trace:
+        refusal = flow_guard.gate(question)
+        if refusal:  # turned away in code: no model call, no queries
+            tracing.note("gate: refused", warning=True, refusal=refusal)
+            return _traced(trace, _finish(Coaching(None, None, refusal, [], "gated", [],
+                                                   info=_info(ctx, ASK_ROUTE, "gated", started))))
+        claims, status, blocked, error = await _guarded(ASK_ROUTE, make_model, f"The player asks: {question.strip()}", ctx)
+        refused = any(q.refused and q.refused.startswith("blocked source") for q in ctx.ledger.queries)
+        if refused or (not claims and flow_guard.asks_for_hidden_cards(question)):
+            line = HIDDEN_CARDS
+        elif claims:
+            line = "Here is what this session's tables show."
+        elif status == "template":
+            line = "I couldn't get a checked answer to that. Try asking it another way."
+        else:
+            line = "This session's tables don't have an answer to that."
+        return _traced(trace, _finish(Coaching(None, None, line, claims or [], status, ctx.ledger.queries, blocked,
+                                               error, _info(ctx, ASK_ROUTE, status, started))))
