@@ -40,6 +40,7 @@ from pydantic import BaseModel, Field  # noqa: E402
 
 import coach  # noqa: E402
 import flow_guard  # noqa: E402
+import tracing  # noqa: E402
 from evals import gold  # noqa: E402
 from poker import spot  # noqa: E402
 from poker.engine import Table  # noqa: E402
@@ -87,8 +88,9 @@ async def _run(agent: Agent, prompt: str, ctx: coach.CoachContext):
     last = None
     for wait in (0, *coach.BACKOFF_SECONDS):
         await asyncio.sleep(wait)
+        ctx.tokens["backoff_seconds"] += wait
         try:
-            async with coach._slots:
+            async with coach.model_slot(ctx):
                 result = await Runner.run(agent, prompt, context=ctx, max_turns=coach.MAX_TURNS, hooks=coach._CountTokens())
             return result.final_output
         except Exception as e:
@@ -103,7 +105,10 @@ def _base(g: dict, arm: str, model: str | None, started: float, ctx: coach.Coach
             "best_move": e["best_move"], "gap_bb": e["gap_bb"], "model": model,
             "effort": None, "seconds": round(time.perf_counter() - started, 2),
             "model_requests": 0, "input_tokens": 0, "output_tokens": 0, "provider_errors": 0, "rate_limited": 0,
-            **(ctx.tokens if ctx else {})}
+            "request_seconds": 0, "queue_seconds": 0, "backoff_seconds": 0, **(ctx.tokens if ctx else {})}
+
+
+TRACE_SESSION: str | None = None  # set by main(): groups a run's traces in Langfuse
 
 
 async def run_alone(g: dict, make_model: Callable[[str], Model], model: str) -> dict:
@@ -111,7 +116,9 @@ async def run_alone(g: dict, make_model: Callable[[str], Model], model: str) -> 
     table, s = gold.solve(g)
     prompt, ctx = in_words(table, s), coach.CoachContext(s, "hint", flow_guard.Ledger(s.con))
     try:
-        out = await _run(Agent(name="Coach", model=make_model(model), instructions=ALONE, output_type=Pick), prompt, ctx)
+        with tracing.turn("eval alone", TRACE_SESSION, s.info.hand, model.split("/")[-1], None, prompt) as trace:
+            out = await _run(Agent(name="Coach", model=make_model(model), instructions=ALONE, output_type=Pick), prompt, ctx)
+            trace.finish("none", "answered", {"spot": g["id"], "move": out.move})
     except Exception as e:
         return {**_base(g, "alone", model, started, ctx), "answered": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
     given = flow_guard.numbers_in(prompt)  # a number the player was not shown is one the model made up
@@ -127,7 +134,9 @@ async def run_text2sql(g: dict, make_model: Callable[[str], Model], model: str) 
     ctx = coach.CoachContext(s, "hint", flow_guard.Ledger(s.con))
     agent = coach.build_agent(make_model(model)).clone(output_guardrails=[])  # same coach, nothing checking it
     try:
-        out = await _run(agent, "Give your hint for this spot.", ctx)
+        with tracing.turn("eval text2sql", TRACE_SESSION, s.info.hand, model.split("/")[-1], None, g["id"]) as trace:
+            out = await _run(agent, "Give your hint for this spot.", ctx)
+            trace.finish("none", "answered", {"spot": g["id"], "move": out.move})
     except Exception as e:
         return {**_base(g, "text2sql", model, started, ctx), "answered": False, "error": f"{type(e).__name__}: {str(e)[:200]}"}
     verdict = flow_guard.check_advice(s, ctx.ledger, out.move, out.raise_to_bb, out.claims)  # counted, not enforced
@@ -142,7 +151,7 @@ async def run_text2sql(g: dict, make_model: Callable[[str], Model], model: str) 
 async def run_full(g: dict, make_model: Callable[[str], Model] | None, model: str | None = None) -> dict:
     started = time.perf_counter()
     _, s = gold.solve(g)
-    result = await coach.advise(s, "hint", make_model)
+    result = await coach.advise(s, "hint", make_model, session_id=TRACE_SESSION)
     record = result.record()
     return {**_base(g, "full", record["model"], started, None), **record, "id": g["id"], "arm": "full",
             "answered": True, "move": result.move, "raise_to_bb": result.raise_to_bb,
@@ -163,9 +172,11 @@ async def run_arm(arm: str, spots: list[dict], make_model=None, model: str = coa
     make_model, gate = make_model or coach.litellm_model, asyncio.Semaphore(PARALLEL)
 
     async def one(g: dict, repeat: int) -> dict:
-        async with gate:
+        waiting = time.perf_counter()
+        async with gate:  # the wait for a turn is kept out of `seconds` and recorded on its own
+            waited = round(time.perf_counter() - waiting, 2)
             record = await RUNNERS[arm](g, make_model, model)
-        return {**(stamp or {}), "repeat": repeat, **record}
+        return {**(stamp or {}), "repeat": repeat, **record, "waited_for_turn_seconds": waited}
 
     return list(await asyncio.gather(*(one(g, k) for g in spots for k in range(1, repeats + 1))))
 
@@ -175,6 +186,25 @@ async def run_arm(arm: str, spots: list[dict], make_model=None, model: str = coa
 def _rate(rows: list[dict], key) -> str:
     hits = sum(1 for r in rows if key(r))
     return f"{hits}/{len(rows)} ({100 * hits / len(rows):.0f}%)" if rows else "0/0"
+
+
+def cost_usd(records: list[dict]) -> float | None:
+    """List-price cost of the tokens, from LiteLLM's price table. A run that fell back to the
+    other model is priced at the model that answered."""
+    try:
+        import litellm
+        total = 0.0
+        for r in records:
+            price = litellm.model_cost[r["model"] or coach.FAST_MODEL]
+            total += r["input_tokens"] * price["input_cost_per_token"] + r["output_tokens"] * price["output_cost_per_token"]
+        return round(total, 2)
+    except Exception:
+        return None
+
+
+def _median(values) -> float | None:
+    values = sorted(values)
+    return values[len(values) // 2] if values else None
 
 
 def _reweighted(done: list[dict]) -> str | None:
@@ -201,8 +231,14 @@ def summarize(arm: str, records: list[dict]) -> dict:
            "model_requests": sum(r["model_requests"] for r in records),
            "input_tokens": sum(r["input_tokens"] for r in records),
            "output_tokens": sum(r["output_tokens"] for r in records),
+           "cost_usd": cost_usd(records),
            "seconds_median": seconds[len(seconds) // 2] if seconds else None,
            "seconds_max": seconds[-1] if seconds else None,
+           # where the seconds went: inside model requests, waiting for a model slot, or backing off
+           "request_seconds_median": _median(r["request_seconds"] for r in records),
+           "queue_seconds_median": _median(r["queue_seconds"] for r in records),
+           "queue_seconds_max": max((r["queue_seconds"] for r in records), default=None),
+           "backoff_seconds_total": sum(r["backoff_seconds"] for r in records),
            "provider_errors": sum(r["provider_errors"] for r in records),
            "rate_limited_429": sum(r["rate_limited"] for r in records)}
     if arm in ("alone", "text2sql"):
@@ -225,6 +261,15 @@ def summarize(arm: str, records: list[dict]) -> dict:
         out["wrong_columns_caught"] = sum(r["wrong_columns_caught"] for r in done)
         out["by_route"] = dict(Counter(f"{r['route']}:{r['model'] and r['model'].split('/')[-1]}:{r['effort']}:{r['status']}"
                                        for r in done))
+        routes = sorted({(r["route"], r["model"], r["effort"]) for r in done}, key=str)
+        out["latency_by_route"] = {
+            f"{route}:{model and model.split('/')[-1]}:{effort}": {
+                "runs": len(rows), "first_draft_pass": _rate(rows, lambda r: r["status"] == "passed"),
+                "seconds_median": _median(r["seconds"] for r in rows), "seconds_max": max(r["seconds"] for r in rows),
+                "request_seconds_median": _median(r["request_seconds"] for r in rows),
+                "queue_seconds_max": max(r["queue_seconds"] for r in rows)}
+            for route, model, effort in routes
+            for rows in [[r for r in done if (r["route"], r["model"], r["effort"]) == (route, model, effort)]]}
     return out
 
 
@@ -249,7 +294,8 @@ def report(stamp: dict, args: dict, summaries: list[dict]) -> str:
     lines = [f"# Eval run {stamp['run_id']}", "",
              f"- When: {stamp['timestamp']} (UTC)",
              f"- Code: commit {stamp['git_commit']}" + (" with uncommitted changes" if stamp["git_dirty"] else ""),
-             f"- Spots: {args['spots']} of the gold set, {args['repeats']} run(s) each",
+             f"- Spots: {args['spots']} of the {args['set']} set, {args['repeats']} run(s) each, {args['parallel']} at a time, arms one after another",
+             f"- Langfuse session: {args['langfuse_session'] or 'not traced'}",
              f"- Models: {args['model']} for alone and text2sql; the coach's own routing for full "
              f"(close spots at {coach.CLOSE_EFFORT} effort)", ""]
     for s in summaries:
@@ -265,8 +311,12 @@ def main() -> None:
     ap.add_argument("--limit", type=int, help="only the first N spots")
     ap.add_argument("--repeats", type=int, default=3, help="runs per spot (default 3, for pass^3)")
     ap.add_argument("--model", default=coach.MODEL, help="model for the alone and text2sql arms")
+    ap.add_argument("--set", choices=("gold", "close"), default="gold",
+                    help="close: 10 spots under 1 BB apart, full arm only (pass rate and latency, no right or wrong)")
+    ap.add_argument("--trace", action="store_true", help="send traces to Langfuse (needs the keys)")
     args = ap.parse_args()
-    spots, arms = gold.load()[: args.limit], ARMS if args.arm == "all" else (args.arm,)
+    arms = ("full",) if args.set == "close" else ARMS if args.arm == "all" else (args.arm,)
+    spots = gold.load(args.set)[: args.limit]
     runs = len(spots) * len(arms) * args.repeats
     if not args.live:
         print(f"{len(spots)} gold spots x {len(arms)} arm(s) x {args.repeats} repeat(s) = {runs} coach runs "
@@ -274,16 +324,25 @@ def main() -> None:
               f"Nothing was called. Add --live to run it.")
         return
     folder, stamp = new_run()
-    plan = {"spots": len(spots), "repeats": args.repeats, "arms": list(arms), "model": args.model,
-            "close_effort": coach.CLOSE_EFFORT, "spot_ids": [g["id"] for g in spots]}
+    global TRACE_SESSION
+    traced = args.trace and tracing.setup()
+    TRACE_SESSION = f"eval-{stamp['run_id']}" if traced else None
+    plan = {"set": args.set, "spots": len(spots), "repeats": args.repeats, "arms": list(arms), "model": args.model,
+            "close_effort": coach.CLOSE_EFFORT, "parallel": PARALLEL, "langfuse_session": TRACE_SESSION,
+            "spot_ids": [g["id"] for g in spots]}
     (folder / "meta.json").write_text(json.dumps({**stamp, **plan}, indent=1) + "\n")
     summaries = []
-    for arm in arms:
-        started = time.perf_counter()
-        records = asyncio.run(run_arm(arm, spots, model=args.model, repeats=args.repeats, stamp=stamp))
-        (folder / f"{arm}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
-        summaries.append({**summarize(arm, records), "wall_seconds": round(time.perf_counter() - started, 1)})
-        print(json.dumps(summaries[-1], indent=1), flush=True)
+
+    async def every_arm() -> None:  # one event loop for the whole run; the arms go one after another
+        for arm in arms:
+            started = time.perf_counter()
+            records = await run_arm(arm, spots, model=args.model, repeats=args.repeats, stamp=stamp)
+            (folder / f"{arm}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in records))
+            summaries.append({**summarize(arm, records), "wall_seconds": round(time.perf_counter() - started, 1)})
+            print(json.dumps(summaries[-1], indent=1), flush=True)
+
+    asyncio.run(every_arm())
+    tracing.shutdown()
     (folder / "summary.json").write_text(json.dumps({**stamp, **plan, "arms_summary": summaries}, indent=1) + "\n")
     (folder / "report.md").write_text(report(stamp, plan, summaries))
     print(f"\nResults are in {folder}")

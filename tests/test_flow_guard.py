@@ -411,3 +411,15 @@ def test_the_query_limit(session_ledger):
     results = [ledger.tool_result("SELECT count(*) FROM history") for _ in range(MAX_QUERIES + 2)]
     assert all(r.startswith('{"query"') for r in results[:MAX_QUERIES]) and results[MAX_QUERIES:] == [OVER_LIMIT] * 2
     assert len(ledger.queries) == MAX_QUERIES and ledger.over_limit == 2
+
+
+def test_many_turns_can_check_sql_at_the_same_moment():
+    """The SQL tool runs in worker threads. A shared parser connection used to answer "connection is busy"."""
+    from concurrent.futures import ThreadPoolExecutor
+    sql = "SELECT a.move, a.ev_bb FROM actions AS a WHERE a.rank = 1 ORDER BY a.ev_bb DESC"
+
+    def check(_):
+        return check_sql(sql)[0]
+
+    with ThreadPoolExecutor(16) as pool:
+        assert list(pool.map(check, range(400))) == [{"actions"}] * 400

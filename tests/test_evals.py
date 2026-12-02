@@ -157,6 +157,7 @@ def test_the_wrong_move_rate_is_also_given_for_the_natural_mix():
     def rows(kind, n, wrong):
         return [{"id": f"{kind}{i}", "answered": True, "best_kind": kind, "wrong_move": i < wrong, "seconds": 1.0,
                  "model_requests": 1, "input_tokens": 0, "output_tokens": 0, "provider_errors": 0, "rate_limited": 0,
+                 "request_seconds": 1.0, "queue_seconds": 0, "backoff_seconds": 0,
                  "answers_with_unsourced_numbers": False} for i in range(n)]
     # All in is wrong every time and is a third of this set, but only 56 of 385 spots in play.
     records = rows("all in", 4, 4) + rows("raise", 2, 0) + rows("call", 2, 0) + rows("fold", 2, 1) + rows("check", 2, 0)

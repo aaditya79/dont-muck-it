@@ -32,6 +32,7 @@ import logging
 import os
 import time
 from collections import Counter
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Literal
 
@@ -299,9 +300,25 @@ def flow_guardrail(ctx: RunContextWrapper[CoachContext], agent: Agent, output: A
 
 
 class _CountTokens(RunHooks):
+    """Adds up requests, tokens, and the time spent inside model requests."""
+
+    async def on_llm_start(self, context: RunContextWrapper[CoachContext], *args, **kwargs) -> None:
+        self.asked = time.perf_counter()
+
     async def on_llm_end(self, context: RunContextWrapper[CoachContext], agent: Agent, response: ModelResponse) -> None:
-        context.context.tokens.update(model_requests=1, input_tokens=response.usage.input_tokens,
-                                      output_tokens=response.usage.output_tokens)
+        tokens = context.context.tokens
+        tokens.update(model_requests=1, input_tokens=response.usage.input_tokens,
+                      output_tokens=response.usage.output_tokens)
+        tokens["request_seconds"] = round(tokens["request_seconds"] + time.perf_counter() - self.asked, 2)
+
+
+@asynccontextmanager
+async def model_slot(ctx: CoachContext):
+    """Wait for one of the 3 model slots, and record how long the wait was."""
+    asked = time.perf_counter()
+    async with _slots:
+        ctx.tokens["queue_seconds"] = round(ctx.tokens["queue_seconds"] + time.perf_counter() - asked, 2)
+        yield
 
 
 def litellm_model(name: str) -> Model:
@@ -382,9 +399,10 @@ async def _run_agent(route: Route, make_model: Callable[[str], Model], prompt: s
     last_error = None
     for name, effort, wait in plan:
         await asyncio.sleep(wait)
+        ctx.tokens["backoff_seconds"] += wait
         try:
             ctx.model = name
-            async with _slots:
+            async with model_slot(ctx):
                 result = await Runner.run(build_agent(make_model(name), effort, ctx.mode), prompt, context=ctx,
                                           max_turns=MAX_TURNS, hooks=_CountTokens())
             return result.final_output
@@ -439,7 +457,8 @@ def _info(ctx: CoachContext, route: Route, status: str, started: float, **where)
             "effort": route.effort if answered and ctx.model == route.models[0] else None,
             "seconds": round(time.perf_counter() - started, 2),
             "model_requests": 0, "input_tokens": 0, "output_tokens": 0,
-            "provider_errors": 0, "rate_limited": 0, **ctx.tokens}
+            "provider_errors": 0, "rate_limited": 0,
+            "request_seconds": 0, "queue_seconds": 0, "backoff_seconds": 0, **ctx.tokens}
 
 
 def _traced(trace: tracing.Turn, result: Coaching) -> Coaching:

@@ -24,6 +24,7 @@ from poker import bots, spot  # noqa: E402
 from poker.engine import BIG_BLIND, HUMAN, STREETS, Table  # noqa: E402
 
 PATH = Path(__file__).parent / "gold_spots.json"
+CLOSE_PATH = Path(__file__).parent / "close_spots.json"  # the opposite kind: top two moves under 1 BB apart
 MIN_GAP_BB = 1.0
 SECOND_SEED = "second seed"
 PER_TABLE_SIZE, HANDS_PER_TABLE, TABLES_PER_SIZE = 12, 30, 4
@@ -74,8 +75,8 @@ def solve(gold: dict) -> tuple[Table, spot.Spot]:
     return table, s
 
 
-def load() -> list[dict]:
-    return json.loads(PATH.read_text())
+def load(which: str = "gold") -> list[dict]:
+    return json.loads((CLOSE_PATH if which == "close" else PATH).read_text())
 
 
 # ---- making the set ----------------------------------------------------------------
@@ -93,15 +94,22 @@ def _hero_move(s: spot.Spot, legal: dict, rng: random.Random) -> tuple[str, int 
     return best["move"], int(best["raise_to_bb"] * BIG_BLIND) if best["raise_to_bb"] else None
 
 
-def candidates(styles: list[str], seed: int) -> list[dict]:
-    """Play one table and keep every decision that qualifies."""
+def candidates(styles: list[str], seed: int, close: bool = False) -> list[dict]:
+    """Play one table and keep every decision that qualifies.
+
+    With `close`, keep the opposite kind instead: spots where the top two moves are under 1 BB
+    apart. Those can't be scored right or wrong, but they send the coach down its close-spot route.
+    """
     table, rng, moves, found = Table(styles, seed=seed), random.Random(seed), [], []
     while len(table.history) < HANDS_PER_TABLE:
         table.start_hand()
         table.run_bots()
         while table.actor == HUMAN:
             s = spot.build(table)
-            if s.gap_bb is not None and s.gap_bb >= MIN_GAP_BB:
+            if close and s.gap_bb is not None and 0.1 < s.gap_bb < MIN_GAP_BB:
+                found.append({"bots": styles, "mystery": False, "seed": seed, "moves": [list(m) for m in moves],
+                              "expect": expected(table, s)})
+            elif not close and s.gap_bb is not None and s.gap_bb >= MIN_GAP_BB:
                 again = spot.Spot(s.info, seed=SECOND_SEED)
                 if (again.best["move"], again.best["raise_to_bb"]) == (s.best["move"], s.best["raise_to_bb"]):
                     found.append({"bots": styles, "mystery": False, "seed": seed, "moves": [list(m) for m in moves],
@@ -143,7 +151,21 @@ def make() -> list[dict]:
     return [{"id": g["id"], **{k: v for k, v in g.items() if k != "id"}} for g in gold]
 
 
+def make_close(per_size: int = 2) -> list[dict]:
+    """10 close spots, 2 per table size."""
+    styles, out = list(bots.STYLES), []
+    for size in (1, 2, 3, 4, 5):
+        found = candidates([styles[(j + size) % len(styles)] for j in range(size)], seed=2000 + size, close=True)
+        out += choose(found, per_size, random.Random(size))
+    return [{"id": f"c{i:02d}", **g} for i, g in enumerate(out, 1)]
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["close"]:
+        close = make_close()
+        CLOSE_PATH.write_text(json.dumps(close, indent=1) + "\n")
+        print(f"wrote {len(close)} close spots to {CLOSE_PATH}; gaps:", [g["expect"]["gap_bb"] for g in close])
+        sys.exit()
     gold = make()
     PATH.write_text(json.dumps(gold, indent=1) + "\n")
     count = lambda key: dict(Counter(key(g["expect"]) for g in gold))  # noqa: E731

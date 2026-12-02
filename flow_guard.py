@@ -82,7 +82,9 @@ def check_sql(sql: str) -> tuple[set[str], set[str], list[set[str] | None] | Non
     """
     if any(name in sql.lower() for name in BLOCKED):
         raise Refused("blocked source: hole_cards is hidden information")
-    tree = json.loads(_parser.execute("SELECT json_serialize_sql(?)", [sql]).fetchone()[0])
+    # cursor(): the tool runs in a worker thread, and two coach turns can check SQL at the same moment.
+    # A DuckDB connection refuses a second call while it is busy; a cursor is a connection of its own.
+    tree = json.loads(_parser.cursor().execute("SELECT json_serialize_sql(?)", [sql]).fetchone()[0])
     if tree["error"]:
         raise Refused(f"only SELECT is allowed ({tree.get('error_message', 'could not parse')})")
     if len(tree["statements"]) != 1:
