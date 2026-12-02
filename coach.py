@@ -141,6 +141,7 @@ class Coaching:
             "claims_shown": len(self.claims),
             "invented_numbers_caught": every.count("invented_number"),
             "wrong_columns_caught": every.count("wrong_column"),
+            "wrong_rows_caught": every.count("wrong_row"),
             "spelled_numbers_caught": every.count("spelled_number"),
             "wrong_moves_caught": every.count("wrong_move"),
             "overclaims_caught": every.count("overclaim"),
@@ -206,7 +207,8 @@ def instructions(ctx: RunContextWrapper[CoachContext], agent: Agent) -> str:
     if leak:
         notes.append(f"Memory, found by code from earlier sessions: this player has {leak['leak']} "
                      f"({leak['street']}), and this spot {'repeats' if mode == 'review' else 'fits'} that habit. "
-                     "Add one claim about what the habit cost before, citing leaks.bb_lost "
+                     "Add one claim about what the habit cost before, citing leaks.bb_lost from the row with "
+                     f"leak = '{leak['leak']}' and street = '{leak['street']}' and no other row "
                      "(SELECT * FROM leaks; aliases and math are still not allowed).")
     return f"""You are a poker coach at a play-money No-Limit Hold'em table.
 You cannot do poker math yourself. Every number you say must be one cell of a SQL result from this turn.
@@ -294,7 +296,7 @@ def flow_guardrail(ctx: RunContextWrapper[CoachContext], agent: Agent, output: A
     if c.mode in ("ask", "film"):
         verdict = flow_guard.check_answer(c.ledger, output.claims)
     else:
-        verdict = flow_guard.check_advice(c.spot, c.ledger, output.move, output.raise_to_bb, output.claims)
+        verdict = flow_guard.check_advice(c.spot, c.ledger, output.move, output.raise_to_bb, output.claims, c.mode)
     tracing.note("flow guard: passed" if verdict.clean else "flow guard: blocked", warning=not verdict.clean,
                  passed=verdict.clean, move_ok=verdict.move_ok, claims=len(output.claims),
                  claims_verified=len(verdict.verified), reasons=sorted({p.reason for p in verdict.problems}),

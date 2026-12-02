@@ -259,6 +259,7 @@ def summarize(arm: str, records: list[dict]) -> dict:
         out["invented_numbers_caught"] = sum(r["invented_numbers_caught"] for r in done)
         out["wrong_moves_caught"] = sum(r["wrong_moves_caught"] for r in done)
         out["wrong_columns_caught"] = sum(r["wrong_columns_caught"] for r in done)
+        out["wrong_rows_caught"] = sum(r.get("wrong_rows_caught", 0) for r in done)  # 0 for runs from before the check
         out["by_route"] = dict(Counter(f"{r['route']}:{r['model'] and r['model'].split('/')[-1]}:{r['effort']}:{r['status']}"
                                        for r in done))
         routes = sorted({(r["route"], r["model"], r["effort"]) for r in done}, key=str)

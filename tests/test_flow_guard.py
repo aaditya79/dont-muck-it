@@ -2,7 +2,9 @@
 
 import pytest
 
-from flow_guard import Claim, Ledger, Refused, check_advice, check_claim, check_sql, spelled_numbers, unsourced_numbers
+import leaks
+from flow_guard import (Claim, Ledger, Refused, check_advice, check_answer, check_claim, check_row, check_sql,
+                        moves_named, spelled_numbers, streets_named, unsourced_numbers)
 from tests.test_spot import river_spot
 from poker import spot
 from poker.engine import HUMAN, Table
@@ -423,3 +425,98 @@ def test_many_turns_can_check_sql_at_the_same_moment():
 
     with ThreadPoolExecutor(16) as pool:
         assert list(pool.map(check, range(400))) == [{"actions"}] * 400
+
+
+# ---- the row has to be the right one too ----------------------------------------------
+
+def leak_row(leak, street, bb_lost):
+    return {"leak": leak, "street": street, "sessions": 1, "decisions": 2, "bb_lost": bb_lost,
+            "bb_lost_per_decision": round(bb_lost / 2, 2)}
+
+
+def reviewed_bad_call():
+    """After the flop, the player calls when folding was best. The same habit has a preflop row (3 BB)
+    and an after-the-flop row (1.1 BB) from earlier sessions."""
+    s = river_spot(("Qs", "Qh"), {"AA": 1.0})  # drawing dead: fold is best
+    spot.write_rows(s.con, "leaks", [leak_row(leaks.CALLED, "preflop", 3.0), leak_row(leaks.CALLED, "after the flop", 1.1),
+                                     leak_row(leaks.PASSIVE, "after the flop", 7.5)])
+    s.choose("call")
+    return s
+
+
+def habit_claim(ledger, where_sql, text, value, select="*"):
+    q = ledger.run(f"SELECT {select} FROM leaks WHERE {where_sql}")
+    return Claim(text=text, value=value, table="leaks", column="bb_lost", row_id=f"{q.id}.r1")
+
+
+def test_a_habit_is_quoted_from_the_row_for_this_part_of_the_hand():
+    # The case from live play: a review after the flop, a real number, the right column, the wrong row.
+    s = reviewed_bad_call()
+    ledger = Ledger(s.con)
+    preflop = habit_claim(ledger, "street = 'preflop'", "This habit has lost you 3 BB in earlier sessions.", 3.0)
+    assert check_claim(ledger, preflop) == []            # the number and the column are fine
+    (problem,) = check_advice(s, ledger, "fold", None, [preflop], "review").problems
+    assert problem.reason == "wrong_row" and "after the flop" in problem.detail and "preflop row" in problem.detail
+
+    right = habit_claim(ledger, "street = 'after the flop' AND leak LIKE 'called%'",
+                        "This habit has lost you 1.1 BB in earlier sessions.", 1.1)
+    assert check_advice(s, ledger, "fold", None, [right], "review").clean
+
+    # Hiding the street column doesn't help: the row is looked up in the table.
+    bare = habit_claim(ledger, "street = 'preflop'", "This habit has lost you 3 BB in earlier sessions.", 3.0, "bb_lost")
+    assert [p.reason for p in check_advice(s, ledger, "fold", None, [bare], "review").problems] == ["wrong_row"]
+
+
+def test_a_habit_is_quoted_only_if_it_is_the_one_this_spot_is_about():
+    s = reviewed_bad_call()
+    ledger = Ledger(s.con)
+    other = habit_claim(ledger, "leak LIKE 'checked or called%'", "This habit has lost you 7.5 BB in earlier sessions.", 7.5)
+    (problem,) = check_advice(s, ledger, "fold", None, [other], "review").problems
+    assert problem.reason == "wrong_row" and leaks.CALLED in problem.detail
+    assert check_row(ledger, other) == []                # a free-form question may quote any habit
+
+
+def test_a_sentence_about_one_street_cannot_cite_a_row_from_another(live_spot):
+    con = spot.new_database()
+    spot.write_rows(con, "history", [
+        {"hand": 4, "street": "preflop", "position": "BTN", "hero_class": "77", "hero_move": "call",
+         "best_move": "fold", "bb_lost": 2.5, "hand_result_bb": -3.0},
+        {"hand": 4, "street": "river", "position": "BTN", "hero_class": "77", "hero_move": "call",
+         "best_move": "fold", "bb_lost": 6.0, "hand_result_bb": -3.0}])
+    ledger = Ledger(con)
+    ledger.run("SELECT * FROM history ORDER BY bb_lost")
+    def cite(text, value, row):
+        return Claim(text=text, value=value, table="history", column="bb_lost", row_id=row)
+    wrong = check_answer(ledger, [cite("On the river in hand 4 your call lost 2.5 BB.", 2.5, "q1.r1")])
+    assert [p.reason for p in wrong.problems] == ["wrong_row"]
+    assert check_answer(ledger, [cite("On the river in hand 4 your call lost 6 BB.", 6.0, "q1.r2"),
+                                 cite("After the flop in hand 4 your call lost 6 BB.", 6.0, "q1.r2"),
+                                 cite("In hand 4 your call lost 2.5 BB.", 2.5, "q1.r1")]).clean
+
+
+def test_a_sentence_about_one_move_cannot_cite_another_moves_row():
+    s = river_spot(("3d", "5h"), {"AQo": 1.0}, to_call=0, can_raise=True)
+    ledger = Ledger(s.con)
+    ledger.run("SELECT * FROM actions ORDER BY rank")
+    rows = {r["move"] + (r["size"] or ""): {**r, "row": f"q1.r{i}"} for i, r in enumerate(ledger.queries[0].rows, 1)}
+    shove, check = rows["raiseall in"], rows["check"]
+    def cite(text, row):
+        return Claim(text=text, value=row["ev_bb"], table="actions", column="ev_bb", row_id=row["row"])
+    wrong = check_advice(s, ledger, "raise", shove["raise_to_bb"], [cite(f"Checking gains {shove['ev_bb']:g} BB.", shove)])
+    assert [p.reason for p in wrong.problems] == ["wrong_row"]
+    fine = [cite(f"Going all in gains {shove['ev_bb']:g} BB compared with folding.", shove),
+            cite(f"Betting here gains {shove['ev_bb']:g} BB.", shove),
+            cite(f"Checking gains {check['ev_bb']:g} BB.", check),
+            cite(f"This gains {shove['ev_bb']:g} BB.", shove)]
+    assert check_advice(s, ledger, "raise", shove["raise_to_bb"], fine).clean
+
+
+@pytest.mark.parametrize("text, streets, moves", [
+    ("Calling gains 2 BB compared with folding.", set(), {"call"}),
+    ("If the Bluffer calls, you win 40% of the time.", set(), set()),
+    ("Raising is better than calling on the turn.", {"turn", "after the flop"}, {"raise", "call"}),
+    ("After the flop this habit lost 1.1 BB.", {"after the flop", "flop", "turn", "river"}, set()),
+    ("Preflop folds cost you 3 BB.", {"preflop"}, {"fold"}),
+])
+def test_what_a_sentence_is_about(text, streets, moves):
+    assert streets_named(text) == streets and moves_named(text) == moves

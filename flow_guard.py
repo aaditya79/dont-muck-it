@@ -31,7 +31,9 @@ from decimal import Decimal
 import duckdb
 from pydantic import BaseModel, Field
 
-from poker.spot import TABLES, Spot
+import leaks
+from poker.engine import STREETS
+from poker.spot import TABLES, Spot, describe
 
 BLOCKED = {"hole_cards"}
 ALLOWED = set(TABLES) - BLOCKED
@@ -377,6 +379,87 @@ def check_claim(ledger: Ledger, c: Claim, aggregates_ok: bool = False) -> list[t
     return problems
 
 
+# ---- the row has to be the right one too ----------------------------------------------
+# A real number from the right column can still be about the wrong thing: the preflop row of
+# a habit quoted on the flop, or one move's value in a sentence about another move.
+
+_STREET_WORDS = [  # (what the sentence says, the values of a street cell it can describe); first match wins
+    (re.compile(r"\bafter the flop\b|\bpost-?flop\b", re.I), {"after the flop", "flop", "turn", "river"}),
+    (re.compile(r"\bpre-?flop\b|\bbefore the flop\b", re.I), {"preflop"}),
+    (re.compile(r"\bflop\b", re.I), {"flop", "after the flop"}),
+    (re.compile(r"\bturn\b", re.I), {"turn", "after the flop"}),
+    (re.compile(r"\briver\b", re.I), {"river", "after the flop"}),
+]
+_VERSUS_FOLDING = re.compile(r"\b(?:compared (?:with|to)|than|over|versus|vs\.?|instead of) (?:a )?fold(?:ing)?\b", re.I)
+_MOVE_WORDS = {
+    "fold": re.compile(r"\bfold(?:s|ed|ing)?\b", re.I),
+    "check": re.compile(r"\bcheck(?:s|ed|ing)?\b", re.I),
+    "call": re.compile(r"\bcall(?:s|ed|ing)?\b", re.I),
+    "raise": re.compile(r"\b(?:rais(?:e|es|ed|ing)|bet(?:s|ting)?|shov(?:e|es|ed|ing)|all[- ]in|jam(?:s|med|ming)?)\b", re.I),
+}
+_OPPONENT_CALLS = re.compile(r"\b(?:if|when|once) [\w' ]{0,30}?calls?\b|\b(?:is|are|get|gets|if|when) called\b", re.I)
+
+
+def streets_named(text: str) -> set[str]:
+    """Every value of a street cell that the sentence could be talking about (empty if it names no street)."""
+    fits = set()
+    for pattern, values in _STREET_WORDS:
+        if pattern.search(text):
+            fits |= values
+            text = pattern.sub(" ", text)
+    return fits
+
+
+def moves_named(text: str) -> set[str]:
+    """The player's moves the sentence talks about, leaving out 'compared with folding' and 'if they call'."""
+    text = _OPPONENT_CALLS.sub(" ", _VERSUS_FOLDING.sub(" ", text))
+    return {move for move, pattern in _MOVE_WORDS.items() if pattern.search(text)}
+
+
+def check_row(ledger: Ledger, c: Claim, spot: Spot | None = None, mode: str = "hint") -> list[tuple[str, str]]:
+    """Is the cited row about the same thing as the sentence, and (for a hint or review) as this spot?"""
+    found = ledger.find(c.row_id)
+    if not found:
+        return []
+    row, table = found[1], c.table.lower()
+    named = streets_named(c.text)
+    if named and isinstance(row.get("street"), str) and row["street"] not in named:
+        return [("wrong_row", f"The sentence is about {' or '.join(sorted(named))}, but row {c.row_id} is a "
+                              f"{row['street']} row.")]
+    if table == "actions" and isinstance(row.get("move"), str):
+        moves = moves_named(c.text)
+        if moves and row["move"] not in moves:
+            return [("wrong_row", f"The sentence is about the move {' or '.join(sorted(moves))}, but row {c.row_id} "
+                                  f"is the row for {row['move']}.")]
+    if table == "leaks" and spot is not None:
+        return _check_leak_row(ledger, c, row, spot, mode)
+    return []
+
+
+def _check_leak_row(ledger: Ledger, c: Claim, row: dict, spot: Spot, mode: str) -> list[tuple[str, str]]:
+    """A habit from earlier sessions may be quoted only from the row that fits this spot: the same
+    part of the hand, and a habit this spot can repeat (hint) or just did repeat (review)."""
+    cur = ledger.con.cursor().execute("SELECT * FROM leaks")
+    rows = [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
+    street, best = STREETS[spot.info.street], describe(spot.best)
+    fits = leaks.in_play(rows, street, best)
+    if mode == "review":
+        chosen = next((a for a in spot.actions if a["hero_chose"]), None)
+        again = chosen and leaks.repeated(rows, {"hero_move": describe(chosen), "best_move": best,
+                                                 "bb_lost": chosen["bb_lost"], "street": street})
+        fits = [again] if again else fits
+    # The cited row, as far as its cells identify it (the query may not have selected every column).
+    cited = [r for r in rows if all(r[k] == v for k, v in row.items() if k in r)]
+    if any(r in fits for r in cited):
+        return []
+    here = leaks.where(street)
+    if cited and all(r["street"] != here for r in cited):
+        return [("wrong_row", f"This spot is {here}, but row {c.row_id} of leaks is the {cited[0]['street']} row. "
+                              f"Quote only the {here} row.")]
+    return [("wrong_row", f"Row {c.row_id} of leaks is not the habit this spot is about"
+                          + (f" ({fits[0]['leak']}, {fits[0]['street']})." if fits else ": no earlier habit fits this spot."))]
+
+
 @dataclass
 class Verdict:
     problems: list[Problem]
@@ -388,7 +471,8 @@ class Verdict:
         return not self.problems
 
 
-def check_advice(spot: Spot, ledger: Ledger, move: str, raise_to_bb: float | None, claims: list[Claim]) -> Verdict:
+def check_advice(spot: Spot, ledger: Ledger, move: str, raise_to_bb: float | None, claims: list[Claim],
+                 mode: str = "hint") -> Verdict:
     """Check the move and every claim. Only verified claims may reach the player."""
     problems, verified = [], []
     move_ok = spot.is_best(move, raise_to_bb)
@@ -399,6 +483,7 @@ def check_advice(spot: Spot, ledger: Ledger, move: str, raise_to_bb: float | Non
         problems.append(Problem("bad_citation", "There are no claims."))
     for i, c in enumerate(claims):
         found = check_claim(ledger, c)
+        found = found or check_row(ledger, c, spot, mode)
         problems += [Problem(reason, f"Claim {i + 1}: {detail}", i) for reason, detail in found]
         if not found:
             verified.append(i)
@@ -410,6 +495,7 @@ def check_answer(ledger: Ledger, claims: list[Claim]) -> Verdict:
     problems, verified = [], []
     for i, c in enumerate(claims):
         found = check_claim(ledger, c, aggregates_ok=True)
+        found = found or check_row(ledger, c)
         problems += [Problem(reason, f"Claim {i + 1}: {detail}", i) for reason, detail in found]
         if not found:
             verified.append(i)
