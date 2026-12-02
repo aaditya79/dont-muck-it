@@ -3,14 +3,11 @@
 # deploy and are kept; this only swaps the image.
 steps:
   - name: gcr.io/cloud-builders/docker
-    args: [build, -t, $_IMAGE, .]
+    args: [build, -t, us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/dont-muck-it:$SHORT_SHA, .]
   - name: gcr.io/cloud-builders/docker
-    args: [push, $_IMAGE]
+    args: [push, us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/dont-muck-it:$SHORT_SHA]
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: gcloud
-    args: [run, deploy, dont-muck-it, --image, $_IMAGE, --region, us-east1, --quiet]
-substitutions:
-  _IMAGE: us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/dont-muck-it:$SHORT_SHA
+    args: [run, deploy, dont-muck-it, --image, us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/dont-muck-it:$SHORT_SHA, --region, us-east1, --quiet]
 options:
   logging: CLOUD_LOGGING_ONLY
-  dynamicSubstitutions: true
