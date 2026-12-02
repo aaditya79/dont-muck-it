@@ -307,12 +307,20 @@ def _state(sid: str, s: Session, **extra) -> dict:
             "inbox": s.inbox, **extra}
 
 
+def _moves(solved: spot.Spot) -> list[dict]:
+    """Every legal move with its number from the actions table, for the bar chart beside the coach."""
+    return [{"label": spot.describe(a), "move": a["move"], "size": a["size"], "ev_bb": a["ev_bb"],
+             "recommended": a["recommended"], "chosen": bool(a["hero_chose"])}
+            for a in sorted(solved.actions, key=lambda a: a["rank"])]
+
+
 def _best(s: Session) -> dict | None:
     """In Hint mode the best move is shown at once: code has it long before the coach explains it."""
     if s.mode != "hint" or not s.solved or s.table.actor != HUMAN:
         return None
     best = s.solved.best
     return {"hand": s.solved.info.hand, "move": best["move"], "raise_to_bb": best["raise_to_bb"],
+            "label": spot.describe(best), "moves": _moves(s.solved),
             "headline": coach.headline(s.solved, "hint"), "note": coach.memory_note(s.solved, "hint")}
 
 
@@ -398,9 +406,9 @@ async def act(sid: str, move: Move):
         steps = [{"event": event, "view": s.table.view()}, *_play_bots(s.table)]
         if s.log:  # (a session restored from before the log was kept has none)
             _log_steps(s, steps, n)
-            s.log[-1]["steps"][-len(steps)]["graded"] = asdict(graded)
+            s.log[-1]["steps"][-len(steps)].update(graded=asdict(graded), moves=_moves(solved))
         await _open_turn(s)
-        return _state(sid, s, steps=steps, graded=asdict(graded))
+        return _state(sid, s, steps=steps, graded=asdict(graded), moves=_moves(solved))
 
 
 @app.post("/api/table/{sid}/mode")
