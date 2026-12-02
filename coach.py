@@ -96,6 +96,7 @@ def pick_route(spot: Spot) -> Route:
 
 
 ASK_ROUTE = Route("ask", None, (MODEL, FAST_MODEL), None)  # writing SQL for an open question is the harder job
+FILM_ROUTE = Route("film", None, (MODEL, FAST_MODEL), None)  # nobody is waiting, so use the stronger model
 
 
 @dataclass
@@ -179,6 +180,8 @@ def instructions(ctx: RunContextWrapper[CoachContext], agent: Agent) -> str:
     """Built fresh for each turn: the mode, the street, and the table decide what the coach is told."""
     if ctx.context.mode == "ask":
         return ask_instructions(ctx.context)
+    if ctx.context.mode == "film":
+        return ask_instructions(ctx.context) + FILM_STUDY
     spot, mode = ctx.context.spot, ctx.context.mode
     info = spot.info
     if mode == "hint":
@@ -268,10 +271,23 @@ How to answer:
 - Never call a move optimal, GTO, guaranteed, or always right. Keep it plain and short."""
 
 
+FILM_STUDY = """
+
+This time there is no question from the player. You are writing a film study: a short review of a
+stretch of hands, done in the background while they keep playing. They read it later in their inbox.
+- Look for what cost the most. Useful queries: the costliest single decisions
+  (SELECT * FROM history WHERE hand BETWEEN a AND b ORDER BY bb_lost DESC LIMIT 3), totals by street
+  or by hero_move (aggregates, each with its own AS name), and the leaks table for habits from earlier
+  sessions that showed up again.
+- Give 2 to 4 claims, the costliest thing first. Each claim still states exactly one cell.
+  A claim about one decision may name its hand, street and cards from the same row.
+- Describe what happened. Don't promise results and don't scold."""
+
+
 @output_guardrail
 def flow_guardrail(ctx: RunContextWrapper[CoachContext], agent: Agent, output: Any) -> GuardrailFunctionOutput:
     c = ctx.context
-    if c.mode == "ask":
+    if c.mode in ("ask", "film"):
         verdict = flow_guard.check_answer(c.ledger, output.claims)
     else:
         verdict = flow_guard.check_advice(c.spot, c.ledger, output.move, output.raise_to_bb, output.claims)
@@ -299,7 +315,7 @@ def build_agent(model: Model, effort: str | None = None, mode: str = "hint") -> 
     settings = ModelSettings(reasoning=Reasoning(effort=effort)) if effort else ModelSettings()
     return Agent(
         name="Coach", model=model, model_settings=settings, instructions=instructions, tools=[run_sql],
-        output_type=Answer if mode == "ask" else Advice, output_guardrails=[flow_guardrail],
+        output_type=Answer if mode in ("ask", "film") else Advice, output_guardrails=[flow_guardrail],
     )
 
 
@@ -477,3 +493,20 @@ async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players
             line = "This session's tables don't have an answer to that."
         return _traced(trace, _finish(Coaching(None, None, line, claims or [], status, ctx.ledger.queries, blocked,
                                                error, _info(ctx, ASK_ROUTE, status, started))))
+
+
+async def film_study(con: duckdb.DuckDBPyConnection, first_hand: int, last_hand: int, players: str = "",
+                     make_model: Callable[[str], Model] | None = None, session_id: str | None = None) -> Coaching:
+    """A background review of hands first_hand..last_hand, for the player's inbox.
+
+    Same SQL tool and flow guard as a question. Only verified claims come back; if none do,
+    `claims` is empty and nothing should be posted.
+    """
+    started = time.perf_counter()
+    ctx = CoachContext(None, "film", Ledger(con), players)
+    prompt = f"Write the film study for hands {first_hand} to {last_hand}."
+    with tracing.turn("film", session_id, last_hand, FILM_ROUTE.models[0].split("/")[-1], None, prompt) as trace:
+        claims, status, blocked, error = await _guarded(FILM_ROUTE, make_model, prompt, ctx)
+        line = f"Film study: hands {first_hand} to {last_hand}"
+        return _traced(trace, _finish(Coaching(None, None, line, claims or [], status, ctx.ledger.queries, blocked,
+                                               error, _info(ctx, FILM_ROUTE, status, started))))

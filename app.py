@@ -44,6 +44,8 @@ from poker.engine import HUMAN, Table
 ROOT = Path(__file__).parent
 COACH_WAIT_SECONDS = 90
 MEMORY_SESSIONS = 30  # earlier sessions read for a player's memory
+FILM_EVERY = 12       # hands between film studies
+FILM_MIN_DECISIONS = 4  # a stretch with fewer decisions than this isn't worth a study
 log = logging.getLogger("app")
 
 
@@ -74,6 +76,9 @@ class Session:
     saves: set = field(default_factory=set)                       # saves still being written
     reads: dict = field(default_factory=dict)                     # mystery tables: the Scout's read per seat
     scouting: asyncio.Task | None = None                          # a Scout run in progress
+    filmed: int = 0                                               # last hand a film study has covered
+    filming: asyncio.Task | None = None                           # a film study in progress
+    inbox: int = 0                                                # notes in this player's inbox
 
 
 _sessions: dict[str, Session] = {}
@@ -109,7 +114,8 @@ def _session(sid: str) -> Session:
                 Table.restore(doc["table"]), doc["mode"], sid=sid, player=doc["player"],
                 decisions=[spot.Decision(**d) for d in doc["decisions"]], turns=doc["turns"],
                 memory=_memory(doc["player"], sid),
-                reads={int(seat): r for seat, r in doc.get("reads", {}).items()})
+                reads={int(seat): r for seat, r in doc.get("reads", {}).items()},
+                filmed=doc.get("filmed", 0), inbox=len(_inbox(doc["player"])))
     if not s:
         raise HTTPException(404, "No session found with that ID.")
     return s
@@ -134,7 +140,7 @@ def _save(s: Session) -> None:
     decisions = [asdict(d) for d in s.decisions]
     session = {"session_id": s.sid, "player": s.player, "saved_at": time.time(), "mode": s.mode,
                "table": s.table.snapshot(), "decisions": decisions, "turns": s.turns,
-               "reads": {str(seat): r for seat, r in s.reads.items()}}
+               "reads": {str(seat): r for seat, r in s.reads.items()}, "filmed": s.filmed}
     summary = {"session_id": s.sid, "saved_at": session["saved_at"], "hands": len(session["table"]["hands"]),
                "decisions": len(decisions), "leaks": leaks.summarize(decisions)}
 
@@ -191,6 +197,45 @@ async def _open_turn(s: Session) -> None:
     elif s.table.hand and s.table.hand.result:
         _save(s)  # the hand is over
         _maybe_scout(s)
+        _maybe_film(s)
+
+
+def _players(s: Session) -> str:
+    return "; ".join(f"{seat['name']} (seat {seat['seat']}" + (f", {seat['style']}" if seat["style"] else "") + ")"
+                     for seat in s.table.view()["seats"])
+
+
+def _maybe_film(s: Session) -> None:
+    """Every FILM_EVERY hands, have the coach review the stretch in the background and post it to the inbox."""
+    first, last = s.filmed + 1, len(s.table.history)
+    if last - s.filmed < FILM_EVERY or os.environ.get("COACH") == "off" or (s.filming and not s.filming.done()):
+        return
+    s.filmed = last  # whatever happens, this stretch is not studied twice
+    if sum(first <= d.hand <= last for d in s.decisions) < FILM_MIN_DECISIONS:
+        return
+    con = spot.session_database(s.table, s.decisions, s.memory, _scouting(s))  # a copy as of now: play goes on
+
+    async def run() -> None:
+        try:
+            result = await coach.film_study(con, first, last, _players(s), session_id=s.sid)
+            s.turns.append(result.record())
+            if not result.claims:
+                return  # nothing verified: post nothing
+            note = {"id": f"{s.sid}-{last}", "session_id": s.sid, "created": time.time(), "hands": [first, last],
+                    **{k: v for k, v in _coach_json("film", result).items() if k in
+                       ("kind", "headline", "claims", "queries", "blocked", "status", "model", "effort", "seconds", "note")}}
+            await asyncio.to_thread(storage.open_store().put, f"players/{s.player}/inbox/{note['id']}.json", note)
+            s.inbox += 1
+        except Exception:
+            log.exception("Film study failed for session %s", s.sid)
+
+    s.filming = asyncio.create_task(run())
+
+
+def _inbox(player: str) -> list[dict]:
+    store = storage.open_store()
+    notes = [store.get(k) for k in store.keys(f"players/{player}/inbox/")]
+    return sorted((n for n in notes if n), key=lambda n: -n["created"])
 
 
 def _scouting(s: Session) -> list[dict]:
@@ -219,7 +264,8 @@ def _state(sid: str, s: Session, **extra) -> dict:
     return {"session_id": sid, "player_id": s.player, "mode": s.mode, "view": s.table.view(),
             "reads": [{"seat": seat, "style": bots.STYLES[r["style"]].label, "reason": r["reason"]}
                       for seat, r in sorted(s.reads.items())],
-            "coach_pending": [k for k, t in s.tasks.items() if not t.done()], "best": _best(s), **extra}
+            "coach_pending": [k for k, t in s.tasks.items() if not t.done()], "best": _best(s),
+            "inbox": s.inbox, **extra}
 
 
 def _best(s: Session) -> dict | None:
@@ -264,7 +310,8 @@ async def new_table(req: NewTable):
         raise HTTPException(400, str(e))
     sid, player = secrets.token_urlsafe(16), req.player_id or secrets.token_urlsafe(16)
     memory = await asyncio.to_thread(_memory, player, sid)
-    _sessions[sid] = Session(table, req.mode, sid=sid, player=player, memory=memory)
+    notes = await asyncio.to_thread(_inbox, player)
+    _sessions[sid] = Session(table, req.mode, sid=sid, player=player, memory=memory, inbox=len(notes))
     return _state(sid, _sessions[sid])
 
 
@@ -350,10 +397,7 @@ async def ask(sid: str, body: Question):
         solved = s.solved if s.table.actor == HUMAN else None
         con = solved.con if solved else await asyncio.to_thread(
             spot.session_database, s.table, s.decisions, s.memory, _scouting(s))
-        players = "; ".join(
-            f"{seat['name']} (seat {seat['seat']}" + (f", {seat['style']}" if seat["style"] else "") + ")"
-            for seat in s.table.view()["seats"])
-        result = await coach.answer_question(con, body.question, players, solved, session_id=s.sid)
+        result = await coach.answer_question(con, body.question, _players(s), solved, session_id=s.sid)
         s.turns.append(result.record())
         return _coach_json("ask", result)
     finally:
@@ -383,6 +427,15 @@ async def stats(sid: str):
         "leaks": leaks.summarize(rows("SELECT * FROM history")),
         "earlier": s.memory,
     }
+
+
+@app.get("/api/table/{sid}/inbox")
+async def inbox(sid: str):
+    """The player's film studies, newest first, from this session and earlier ones."""
+    s = _session(sid)
+    notes = await asyncio.to_thread(_inbox, s.player)
+    s.inbox = len(notes)
+    return notes
 
 
 @app.get("/api/table/{sid}/turns")

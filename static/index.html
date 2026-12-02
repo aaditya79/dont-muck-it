@@ -170,9 +170,9 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
 .log .you { color: var(--card); font-weight: 600; }
 .log .result { color: var(--good); font-weight: 600; }
 /* ---------- stats ---------- */
-#stats { width: min(920px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid #36424c; border-radius: 14px;
+dialog.sheet { width: min(920px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; border: 1px solid #36424c; border-radius: 14px;
   background: var(--slate-2); color: var(--chalk); }
-#stats::backdrop { background: rgba(0,0,0,.6); }
+dialog.sheet::backdrop { background: rgba(0,0,0,.6); }
 .stats-head { display: flex; align-items: center; padding: 14px 20px; border-bottom: 1px solid #36424c; position: sticky; top: 0; background: var(--slate-2); z-index: 1; }
 .stats-head h2 { margin: 0 auto 0 0; font-size: 20px; }
 .stats-body { padding: 16px 20px 22px; display: grid; gap: 22px; }
@@ -203,6 +203,9 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
   border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.45); white-space: nowrap; }
 #tip b { font-variant-numeric: tabular-nums; }
 @media (max-width: 700px) { .two { grid-template-columns: 1fr; } }
+#open-inbox.new { border-color: var(--brass); color: var(--brass); font-weight: 600; }
+.note { background: var(--slate); border-radius: 10px; padding: 12px 14px; }
+.note .when { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--card); color: var(--slate);
   padding: 10px 16px; border-radius: 8px; font-weight: 600; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
 
@@ -280,6 +283,7 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
       <button type="button" data-mode="hint">Hint</button>
       <button type="button" data-mode="review">Review</button>
     </div>
+    <button class="ghost" id="open-inbox" type="button">Inbox</button>
     <button class="ghost" id="open-stats" type="button">Stats</button>
     <button class="ghost" id="new-table" type="button">New table</button>
   </header>
@@ -317,7 +321,11 @@ aside { background: var(--slate-2); border-left: 1px solid #36424c; display: fle
   </aside>
 </section>
 
-<dialog id="stats" aria-labelledby="stats-title">
+<dialog id="inbox" class="sheet" aria-labelledby="inbox-title">
+  <div class="stats-head"><h2 id="inbox-title">Film study inbox</h2><button class="ghost" id="close-inbox" type="button">Close</button></div>
+  <div class="stats-body coach" id="inbox-body"></div>
+</dialog>
+<dialog id="stats" class="sheet" aria-labelledby="stats-title">
   <div class="stats-head"><h2 id="stats-title">Your session</h2><button class="ghost" id="close-stats" type="button">Close</button></div>
   <div class="stats-body" id="stats-body"></div>
 </dialog>
@@ -330,7 +338,13 @@ const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
 const STEP_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 120 : 550;
 let STYLES = [], sid = null, mode = "hint", view = null, busy = false, said = {}, reads = {};
 // At a mystery table a second agent, the Scout, guesses each bot's style from its public moves.
-const setReads = (data) => { reads = Object.fromEntries((data.reads || []).map((r) => [r.seat, r])); };
+const setReads = (data) => { reads = Object.fromEntries((data.reads || []).map((r) => [r.seat, r])); setInbox(data.inbox || 0); };
+// Film studies are written in the background every few hands and land in the inbox.
+function setInbox(count) {
+  const seen = +(localStorage.getItem("dmi_inbox_seen") || 0), btn = document.getElementById("open-inbox");
+  btn.textContent = count ? `Inbox (${count})` : "Inbox";
+  btn.classList.toggle("new", count > seen);
+}
 
 const bb = (chips) => {
   const v = chips / (view ? view.big_blind : 100);
@@ -820,6 +834,22 @@ async function openStats() {
   earlier.append(d.earlier.length ? leakTable(d.earlier, true) : el("p", "empty", "Nothing yet. Leaks are saved when a hand ends and carry over to your next table in this browser."));
   body.append(earlier);
 }
+async function openInbox() {
+  const body = $("inbox-body"); body.replaceChildren(el("p", "empty", "Loading…")); $("inbox").showModal();
+  let notes;
+  try { notes = await api(`/api/table/${sid}/inbox`); } catch (err) { return body.replaceChildren(el("p", "empty", err.message)); }
+  localStorage.setItem("dmi_inbox_seen", notes.length); setInbox(notes.length);
+  if (!notes.length) return body.replaceChildren(el("p", "empty",
+    "Nothing yet. Every 12 hands the coach reviews the stretch in the background and posts what cost you the most."));
+  body.replaceChildren(...notes.map((n) => {
+    const box = el("div", "note");
+    box.append(el("p", "when", new Date(n.created * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
+      + (n.session_id === sid ? " · this session" : " · an earlier session")), coachCard(n));
+    return box;
+  }));
+}
+$("open-inbox").onclick = openInbox;
+$("close-inbox").onclick = () => $("inbox").close();
 $("open-stats").onclick = openStats;
 $("close-stats").onclick = () => $("stats").close();
 $("stats").addEventListener("close", () => tip());

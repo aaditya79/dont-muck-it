@@ -43,7 +43,8 @@ class CloudStore:
         return json.loads(blob.download_as_bytes()) if blob.exists() else None
 
     def keys(self, prefix: str) -> list[str]:
-        return sorted(b.name for b in self.bucket.list_blobs(prefix=prefix) if b.name.endswith(".json"))
+        # delimiter="/": only the objects directly under the prefix, like a folder listing
+        return sorted(b.name for b in self.bucket.list_blobs(prefix=prefix, delimiter="/") if b.name.endswith(".json"))
 
 
 def open_store():
