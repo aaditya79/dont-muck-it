@@ -94,6 +94,8 @@ Settings (environment variables, all optional):
 | `VISITOR_CAP`, `DAILY_CAP` | Coach turns allowed per day, per visitor and overall. Over the limit, hints come from code. |
 | `COACH_LOG` | A file that gets one JSON line per coach turn. |
 
+A push to `main` builds and deploys to Cloud Run through Cloud Build (`cloudbuild.yaml`).
+
 The models need Google Cloud credentials with Vertex AI access (`gcloud auth application-default login`).
 
 ## Limits
