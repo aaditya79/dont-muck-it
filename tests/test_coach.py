@@ -146,7 +146,7 @@ def test_review_mode_grades_the_move(table):
     result, (model, _) = run(s, [READ_ACTIONS, READ_SPOT, answer(s, lost, equity_claim(s))], mode="review")
     assert result.status == "passed"
     assert result.headline == (f"You chose {graded.hero_move}. The best move {coach.ASSUMPTION}, "
-                               f"was {graded.best_move}. Your move was {graded.bb_lost:g} BB worse on average.")
+                               f"was {graded.best_move}. Your move was {graded.bb_lost:g} BB worse in expected value.")
     assert "has just moved" in model.calls[0]["system"] and "about to act" not in model.calls[0]["system"]
 
     s.grade(s.best["move"], int(s.best["raise_to_bb"] * 100) if s.best["raise_to_bb"] else None)

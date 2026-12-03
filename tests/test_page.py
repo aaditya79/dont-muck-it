@@ -107,3 +107,46 @@ def test_a_dropped_run_ends_the_explaining_line_with_moved_on():
       console.log(JSON.stringify({ after: panel() }));
     """)
     assert r["after"] == ["pill: Fold", "coach-msg quiet: No hint: you moved on."]
+
+
+# ---- the win-chance meter is Hint-only ------------------------------------------------------
+
+def _run_mode(script: str) -> dict:
+    """switchMode and renderMath as they ship, with a stub DOM and a server that answers at once."""
+    page = PAGE.read_text()
+    code = "\n".join([_function(page, "async function switchMode("), _function(page, "function renderMath(")])
+    harness = r"""
+const nodes = {};
+const node = (id) => nodes[id] || (nodes[id] = { id, className: "", title: "", style: {}, kids: [], set: new Set(["hidden"]),
+  classList: { toggle(c, on) { on ? nodes[id].set.add(c) : nodes[id].set.delete(c); } },
+  replaceChildren(...k) { this.kids = k; }, append() {}, setAttribute() {} });
+const $ = (id) => node(id);
+const el = () => ({ style: {}, append() {}, setAttribute() {} });
+const bb = (x) => x + " chips";
+let mode = "hint", sid = "s1", turnBest = { meter: { win_pct: 41.3, need_pct: 30, ahead: true } }, replay = false, actionsDrawn = 0, idle = 0;
+let view = { pot: 350, legal: { to_call: 150 }, seats: [{ stack: 9700 }] };
+const setModeButtons = () => {}, setReads = () => {}, toast = (m) => { throw new Error(m); };
+const renderActions = () => { actionsDrawn++; }, coachIdle = () => { idle++; }, myTurn = () => {}, askCoach = () => {};
+const api = async () => ({ best: null, n: 3 });
+const meterShown = () => !nodes.meter.set.has("hidden");
+""" + code + "\n(async () => {\n" + script + "\n})();"
+    out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def test_switching_to_review_hides_the_meter_and_the_glow_at_once():
+    r = _run_mode("""
+renderMath(); const before = meterShown();
+const pending = switchMode("review");
+const atOnce = meterShown();  // before the server has answered
+await pending;
+console.log(JSON.stringify({ before, atOnce, after: meterShown(), best: turnBest, actionsDrawn, idle }));""")
+    assert r == {"before": True, "atOnce": False, "after": False, "best": None, "actionsDrawn": 1, "idle": 1}
+
+
+def test_the_meter_never_shows_in_review_even_with_a_best_move_on_hand():
+    r = _run_mode("""
+mode = "review"; renderMath();
+console.log(JSON.stringify({ shown: meterShown() }));""")
+    assert r == {"shown": False}

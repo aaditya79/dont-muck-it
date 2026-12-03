@@ -114,7 +114,7 @@ def test_review_mode_grades_in_code_and_reviews_in_the_background(client, slow_c
     assert review["kind"] == "review" and review["hand"] == graded["hand"]
     if graded["bb_lost"] > 0.1:
         assert review["headline"].startswith(f"You chose {graded['hero_move']}.")
-        assert f"Your move was {graded['bb_lost']:g} BB worse on average." in review["headline"]
+        assert f"Your move was {graded['bb_lost']:g} BB worse in expected value." in review["headline"]
     else:
         assert review["headline"].startswith("Good move")
     turns = client.get(f"/api/table/{sid}/turns").json()

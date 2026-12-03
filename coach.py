@@ -474,7 +474,7 @@ def headline(spot: Spot, mode: str) -> str:
         if spot.is_best(chosen["move"], chosen["raise_to_bb"]):
             return f"Good move: {describe(chosen)} is the best play {ASSUMPTION}."
         return (f"You chose {describe(chosen)}. The best move {ASSUMPTION}, was {describe(best)}. "
-                f"Your move was {chosen['bb_lost']:g} BB worse on average.")
+                f"Your move was {chosen['bb_lost']:g} BB worse in expected value.")
     return f"Best move {ASSUMPTION}: {describe(best)}."
 
 

@@ -31,6 +31,8 @@
 html, body { margin: 0; height: 100%; }
 body { background: var(--slate); color: var(--chalk); font-size: 16px; line-height: 1.45; }
 button, input, select { font: inherit; }
+select { appearance: none; -webkit-appearance: none; padding-right: 40px; background-repeat: no-repeat; background-position: right 14px center; background-size: 12px 8px; cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%231c2329' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
 .hidden { display: none !important; }
@@ -55,7 +57,7 @@ legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
   border: 1px solid rgba(232,237,233,.14); border-radius: 12px; padding: 10px 12px; }
 .opp-card .avatar { grid-row: 1 / 3; width: 44px; height: 44px; }
 .opp-card .who { font-weight: 700; }
-.opp-card select { padding: 6px 8px; border-radius: 8px; border: 0; background: var(--card); color: var(--slate); font-size: 15px; }
+.opp-card select { padding: 6px 40px 6px 10px; border-radius: 8px; border: 0; background-color: var(--card); color: var(--slate); font-size: 15px; }
 .opp-card .opp-blurb { grid-column: 2 / 4; font-size: 14px; color: #b9c7c0; }
 .check { display: flex; gap: 10px; align-items: flex-start; }
 .check input { margin-top: 5px; width: 18px; height: 18px; accent-color: var(--brass); }
@@ -112,7 +114,7 @@ legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
 
 /* ---------- game ---------- */
 /* Spacing steps: 4, 8, 12, 16, 24. Numbers are tabular everywhere in the game. */
-#game { display: grid; grid-template-columns: minmax(0, 1fr) 384px; grid-template-rows: auto minmax(0, 1fr); height: 100vh;
+#game { display: grid; grid-template-columns: minmax(0, 1fr) clamp(360px, 25vw, 480px); grid-template-rows: auto minmax(0, 1fr); height: 100vh;
   font-variant-numeric: tabular-nums; }
 header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 8px 16px;
   background: linear-gradient(#432b1d, var(--rail)); border-bottom: 2px solid var(--rail-light); position: relative; z-index: 5; }
@@ -271,7 +273,7 @@ kbd { font: 600 11px ui-monospace, Menlo, monospace; padding: 1px 5px; border-ra
 /* ---------- side panel ---------- */
 aside { background: var(--slate-2); border-left: 1px solid #36424c; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .tabs { display: flex; padding: 8px 8px 0; gap: 4px; border-bottom: 1px solid #36424c; }
-.tabs button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 10px 8px; font-weight: 600; font-size: 15px;
+.tabs button { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow-wrap: normal; border: 0; background: transparent; color: var(--muted); padding: 10px 8px; font-weight: 600; font-size: 15px;
   border-radius: 8px 8px 0 0; border-bottom: 3px solid transparent; position: relative; }
 .tabs button[aria-selected="true"] { color: var(--chalk); border-bottom-color: var(--brass); background: rgba(0,0,0,.18); }
 .tabs .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brass); margin-left: 6px; vertical-align: 1px; }
@@ -350,11 +352,13 @@ button.pill:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,
 .ghost.small { padding: 6px 14px; font-size: 14px; justify-self: start; }
 .coach-head { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
 .coach-head.plain { font-weight: 400; }
-.claims { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.claims { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .claims li { background: var(--slate); border: 1px solid #36424c; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
-.claims .from { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.claims .from { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 6px; }
 .src { font: 12px ui-monospace, Menlo, monospace; color: var(--brass); background: rgba(217,169,63,.12); padding: 1px 8px; border-radius: 999px; cursor: help; white-space: nowrap; }
-.claims .value { font-weight: 700; font-size: 14px; color: var(--chalk); }
+.claims .value { font-weight: 700; font-size: 14px; color: var(--chalk); margin-left: auto; white-space: nowrap; }
+.claims .src { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.tabpanel > * { min-width: 0; }
 .coach details.checked { font-size: 13px; margin-top: 4px; }
 .coach summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 .coach summary .ok { color: var(--good); } .coach summary .warn { color: var(--brass); }
@@ -548,6 +552,42 @@ dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
   .street-strip { max-width: 220px; } .street-strip li { font-size: 11px; padding: 0 6px; }
   .meter { font-size: 13px; margin-bottom: 4px; } .meter .bar { width: 180px; }
 }
+
+/* ---------- badges ---------- */
+.toast.earned { top: 72px; bottom: auto; background: var(--brass); color: #1c1309; width: max-content; max-width: min(520px, calc(100vw - 32px)); text-align: center; line-height: 1.35; }
+.toast.earned .goal { display: block; font-weight: 400; font-size: 14px; }
+ul.badges { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.badge-card { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid #36424c; background: var(--slate-2); }
+.badge-card .medal { flex: none; width: 32px; height: 32px; }
+.badge-card .medal circle { fill: #36424c; }
+.badge-card .medal path { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.badge-card.earned { border-color: rgba(217,169,63,.6); background: rgba(217,169,63,.1); }
+.badge-card.earned .medal circle { fill: var(--brass); }
+.badge-card.earned .medal path { stroke: #1c1309; stroke-width: 3; }
+.badge-card div { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.badge-card b { font-size: 15px; }
+.badge-card .goal { font-size: 13px; color: var(--muted); line-height: 1.35; }
+.badge-card .progress { font-size: 12px; color: var(--chalk); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.badge-card .bar { height: 4px; border-radius: 2px; background: #36424c; position: relative; overflow: hidden; }
+.badge-card .bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--f) * 100%); background: var(--brass); border-radius: 2px; }
+@media (max-width: 600px) { ul.badges { grid-template-columns: 1fr; } }
+
+/* ---------- progress ---------- */
+.seg { display: flex; gap: 4px; margin: 14px 20px 0; padding: 4px; background: var(--slate); border: 1px solid #36424c; border-radius: 10px; width: max-content; max-width: calc(100% - 40px); }
+.seg button { font: inherit; font-size: 14px; font-weight: 700; color: var(--muted); background: none; border: 0; border-radius: 7px; padding: 7px 14px; cursor: pointer; }
+.seg button[aria-selected="true"] { background: var(--brass); color: #1c1309; }
+.seg button:focus-visible { outline: 2px solid var(--chalk); outline-offset: 2px; }
+.chart svg .dot.now { fill: var(--chalk); stroke: var(--brass); stroke-width: 3; }
+.stats-table td.better { color: var(--good); font-weight: 700; } .stats-table td.worse { color: #f0a59b; font-weight: 700; }
+.stats-table tr.me td { background: rgba(217,169,63,.12); font-weight: 700; }
+@media (max-width: 600px) { .seg { width: auto; } .seg button { flex: 1; padding: 8px 6px; } }
+
+/* ---------- share card ---------- */
+.share-btn { justify-self: start; }
+.share-img { width: 100%; height: auto; border-radius: 10px; display: block; }
+#share .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.share-save { text-decoration: none; display: inline-block; }
+.stats-table td.nowrap { white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -689,8 +729,16 @@ dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
   <div class="stats-body coach" id="inbox-body"></div>
 </dialog>
 <dialog id="stats" class="sheet" aria-labelledby="stats-title">
-  <div class="stats-head"><h2 id="stats-title">Your session</h2><button class="ghost" id="close-stats" type="button">Close</button></div>
-  <div class="stats-body" id="stats-body"></div>
+  <div class="stats-head"><h2 id="stats-title">Your stats</h2><button class="ghost" id="close-stats" type="button">Close</button></div>
+  <div class="seg" role="tablist" aria-label="Which stats">
+    <button type="button" role="tab" id="stats-now" aria-selected="true">This session</button>
+    <button type="button" role="tab" id="stats-all" aria-selected="false">All sessions</button>
+  </div>
+  <div class="stats-body" id="stats-body" role="tabpanel"></div>
+</dialog>
+<dialog id="share" class="sheet narrow" aria-labelledby="share-title">
+  <div class="stats-head"><h2 id="share-title">Share card</h2><button class="ghost" id="close-share" type="button">Close</button></div>
+  <div class="stats-body" id="share-body"></div>
 </dialog>
 <dialog id="challenge" class="sheet narrow" aria-labelledby="challenge-title">
   <div class="stats-head"><h2 id="challenge-title">Challenge</h2><button class="ghost" id="close-challenge" type="button">Close</button></div>
@@ -737,6 +785,15 @@ function setReads(data) {
   reads = Object.fromEntries((data.reads || []).map((r) => [r.seat, r]));
   setInbox(data.inbox || 0);
   if (data.n != null) turnN = data.n;
+  if (data.new_badges && data.new_badges.length) badgeToast(data.new_badges);
+}
+// A badge is told once, when the server first sees it earned.
+function badgeToast(list) {
+  const t = $("toast");
+  t.replaceChildren((list.length === 1 ? "Badge earned: " : "Badges earned: ") + list.map((b) => b.name).join(", "),
+    el("span", "goal", list.length === 1 ? list[0].goal : "See them in Stats."));
+  t.classList.add("earned"); t.classList.remove("hidden");
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 4500);
 }
 // Film studies are written in the background every few hands and land in the inbox.
 function setInbox(count) {
@@ -750,7 +807,7 @@ const bb = (chips) => bbNum(chips) + " BB";
 const signedBB = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2).replace(/(\.\d)0$/, "$1") + " BB";
 
 function toast(msg) {
-  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
+  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden", "earned");
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 2200);
 }
 
@@ -941,13 +998,16 @@ $("restore-btn").onclick = () => restore($("restore-id").value.trim());
 function setModeButtons() {
   document.querySelectorAll(".mode-toggle button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.mode === mode));
 }
-document.querySelectorAll(".mode-toggle button").forEach((b) => (b.onclick = async () => {
-  mode = b.dataset.mode; setModeButtons();
+// The meter and the best-move glow are Hint-only: switching to Review takes them away at once.
+async function switchMode(next) {
+  mode = next; setModeButtons();
+  if (mode !== "hint") { turnBest = null; renderActions(); renderMath(); }
   try {
     const data = await api(`/api/table/${sid}/mode`, { mode }); setReads(data);
     if (data.best) myTurn(data, askCoach("hint", data.n)); else coachIdle();
   } catch (err) { toast(err.message); }
-}));
+}
+document.querySelectorAll(".mode-toggle button").forEach((b) => (b.onclick = () => switchMode(b.dataset.mode)));
 $("copy-sid").onclick = async () => { await navigator.clipboard.writeText(sid); toast("Session ID copied"); $("menu").open = false; };
 $("menu-restore").onsubmit = (e) => { e.preventDefault(); restore($("menu-restore-id").value.trim()); };
 function setUnitButton() { $("unit-toggle").textContent = unit === "$" ? "Show amounts in BB" : "Show amounts in play-money $"; }
@@ -1296,12 +1356,12 @@ function logStep(ev, board, extra = {}) {
   }
   if (board.length > handBox.board) { line("street", STREET_LABEL[Math.min(3, board.length - 2)] + " ", glyphs(board)); handBox.board = board.length; }
 }
-// Every move is graded by code. bb_lost is an average over everything that could have happened next,
-// so a move can be "worse on average" and still win the pot this time.
+// Every move is graded by code. bb_lost is an expected value, averaged over everything that could have happened
+// next, so a move can be "worse in expected value" and still win the pot this time.
 function gradeLine(p, n, g) {
   const bad = g.bb_lost > 0.1;
   p.append(el("span", "grade " + (bad ? "bad" : "ok"), bad ? `${g.bb_lost} BB worse` : "best move"));
-  if (bad) line("avg", `${g.bb_lost} BB worse on average than the best move (${g.best_move})`).dataset.avg = "1";
+  if (bad) line("avg", `${g.bb_lost} BB worse in expected value than the best move (${g.best_move})`).dataset.avg = "1";
   const why = el("details", "why hidden"), body = el("div", "body");
   why.append(el("summary", "", "Why"), body); handBox.lines.append(why);
   whySlots[n] = { why, body }; fillWhy(n);
@@ -1469,7 +1529,7 @@ function showGrade(g, moves, key) {
   const box = [top];
   if (g.bb_lost > 0.1) {
     top.append(el("span", "lead", "Your move, and the best move"), pill(yours.move, "You: " + moveName(yours), "small yours"), el("span", "arrow", "→"), pill(best.move, moveName(best), "small"));
-    const cost = el("p", "cost"); cost.append(el("b", "", `${g.bb_lost} BB worse on average`), " than the best move.");
+    const cost = el("p", "cost"); cost.append(el("b", "", `${g.bb_lost} BB worse in expected value`), " than the best move.");
     box.push(cost);
   } else top.append(el("span", "lead", "Your move"), pill(yours.move, moveName(yours)), el("span", "good", yours === best ? "✓ the best move" : "✓ as good as the best move"));
   box.push(evBars(moves), el("p", "explaining", "The coach is writing up why…"));
@@ -1567,7 +1627,7 @@ function suggestions() {
 // Three pointers, one at a time, the first time someone plays: the best move, the bars, and a source chip.
 const TIPS = [
   [".verdict", "This is the best move, worked out by code. Tap it to load it into the action bar. It won't make the move for you."],
-  [".bars", "Each bar is what a legal move gains on average, compared with folding. The gap between bars is what a mistake costs."],
+  [".bars", "Each bar is what a legal move is expected to gain, compared with folding. The gap between bars is what a mistake costs."],
   [".claims li", "Every number the coach uses names the table and column it came from. A guard in code checks each one before you see it."],
 ];
 // One tip at a time: the "BB = big blind" note waits until the three pointers are done.
@@ -1629,7 +1689,7 @@ function showFrame() {
   const box = [el("p", "lead", `Replaying hand ${replay.number} · step ${replay.i + 1} of ${replay.frames.length}`), el("p", "last-hand", f.text + (f.text.endsWith(".") ? "" : "."))];
   if (f.n != null) {  // one of the player's own decisions: show what the coach said about it
     if (f.moves) box.push(evBars(f.moves));
-    if (f.graded) box.push(el("p", "cost", f.graded.bb_lost > 0.1 ? `${f.graded.bb_lost} BB worse on average than the best move (${f.graded.best_move}).` : "This was the best move."));
+    if (f.graded) box.push(el("p", "cost", f.graded.bb_lost > 0.1 ? `${f.graded.bb_lost} BB worse in expected value than the best move (${f.graded.best_move}).` : "This was the best move."));
     [["hint", "The coach's hint before this move"], ["review", "The coach's review of this move"]].forEach(([kind, title]) => {
       const c = explained[`${kind}:${f.n}`]; if (c) box.push(el("p", "sub", title), coachCard(c)); });
   } else box.push(el("p", "coach-msg quiet", "The coach's hint or review shows at each of your own moves."));
@@ -1893,27 +1953,41 @@ function barChart(rows, label, tipText) {  // horizontal bars: [{name, value}], 
 }
 function leakTable(rows, withSessions) {
   const t = el("table", "stats-table"), head = el("tr");
-  ["Habit", "When", ...(withSessions ? ["Sessions"] : []), "Times", unit === "$" ? "$ worse (avg)" : "BB worse (avg)"].forEach((h, i) => head.append(el("th", i > 1 ? "n" : "", h)));
+  const u$ = unit === "$" ? "$" : "BB";
+  ["Habit", "When", ...(withSessions ? ["Sessions"] : []), "Times", `${u$} lost (expected, total)`, "Per time"].forEach((h, i) => head.append(el("th", i > 1 ? "n" : "", h)));
   t.append(head);
   rows.forEach((r) => { const tr = el("tr");
     tr.append(el("td", "", "You " + r.leak), el("td", "", r.street));
     if (withSessions) tr.append(el("td", "n", r.sessions));
-    tr.append(el("td", "n", r.decisions), el("td", "n", unit === "$" ? num(r.bb_lost) + " BB" : num(r.bb_lost))); t.append(tr); });
+    const v = (x) => (unit === "$" ? num(x) + " BB" : num(x));  // "BB" is drawn as $ in $ mode
+    tr.append(el("td", "n", r.decisions), el("td", "n", v(r.bb_lost)), el("td", "n", v(r.bb_lost_per_decision))); t.append(tr); });
   return t;
 }
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+function statsTab(which) {
+  $("stats-now").setAttribute("aria-selected", which === "now"); $("stats-all").setAttribute("aria-selected", which === "all");
+  $("stats-body").setAttribute("aria-labelledby", which === "now" ? "stats-now" : "stats-all");
+  return which === "now" ? openStats() : openProgress();
+}
 async function openStats() {
-  const body = $("stats-body"); body.replaceChildren(el("p", "empty", "Loading…")); $("stats").showModal();
-  let d;
-  try { d = await api(`/api/table/${sid}/stats`); } catch (err) { return body.replaceChildren(el("p", "empty", err.message)); }
+  const body = $("stats-body"); body.replaceChildren(el("p", "empty", "Loading…"));
+  if (!$("stats").open) { $("stats-now").setAttribute("aria-selected", "true"); $("stats-all").setAttribute("aria-selected", "false"); $("stats").showModal(); }
+  let d, board;
+  try { [d, board] = await Promise.all([api(`/api/table/${sid}/stats`), api(`/api/table/${sid}/badges`)]); }
+  catch (err) { return body.replaceChildren(el("p", "empty", err.message)); }
   const tile = (k, v, sub) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); if (sub) t.append(el("div", "sub", sub)); return t; };
   const tiles = el("div", "tiles");
   tiles.append(tile("Hands played", d.hands), tile("Result", signed(d.result_bb) + " BB", "chips won or lost"),
     tile("Best move found", d.decisions ? Math.round(100 * d.best_moves / d.decisions) + "%" : "–", `${d.best_moves} of ${d.decisions} decisions`),
-    tile("Lost to mistakes (on average)", num(d.bb_lost) + " BB", "compared with the best move, added up over every move"));
+    tile("Lost to mistakes (expected, total)", num(d.bb_lost) + " BB", "expected value given up against the best move, added up over every move"));
   tiles.children[1].classList.add(d.result_bb > 0 ? "up" : d.result_bb < 0 ? "down" : "flat");
   body.replaceChildren(tiles);
-  if (!d.hands) return body.append(el("p", "empty", "Play a hand and your numbers will show up here."));
+  if (d.decisions) {
+    const share = el("button", "ghost small share-btn", "Make a share card"); share.type = "button";
+    share.onclick = () => openShare(d, board);
+    body.append(share);
+  }
+  if (!d.hands) return body.append(el("p", "empty", "Play a hand and your numbers will show up here."), badgeBox(board));
 
   let total = 0;
   const points = d.by_hand.map((h) => ({ ...h, total: (total = Math.round((total + h.result_bb) * 100) / 100) }));
@@ -1921,23 +1995,173 @@ async function openStats() {
   line.append(lineChart(points)); body.append(line);
 
   const two = el("div", "two");
-  const streets = chartBox("Where mistakes cost you", (unit === "$" ? "Play money" : "BB") + " worse on average than the best move, by street.");
+  const streets = chartBox("Where mistakes cost you", "Expected " + (unit === "$" ? "play money" : "BB") + " given up against the best move, added up by street.");
   const lost = d.by_street.filter((r) => r.decisions);
   streets.append(lost.some((r) => r.bb_lost > 0)
     ? barChart(lost.map((r) => ({ name: `${cap(r.street)} · ${r.decisions} decision${r.decisions === 1 ? "" : "s"}`, value: r.bb_lost })),
-        "BB lost by street", (r) => `${r.name}: <b>${num(r.value)} BB</b> worse on average`)
+        "BB lost by street", (r) => `${r.name}: <b>${num(r.value)} BB</b> lost in expected value, in total`)
     : el("p", "empty", "No mistakes so far."));
-  const habits = chartBox("Your leaks this session", "Mistakes grouped by what went wrong. Costliest first.");
+  const habits = chartBox("Your leaks this session", "Mistakes grouped by what went wrong, with the expected BB each lost in total. Costliest first.");
   habits.append(d.leaks.length
     ? barChart(d.leaks.map((r) => ({ name: `${cap(r.leak)}, ${r.street}`, value: r.bb_lost, n: r.decisions })),
-        "BB lost by leak", (r) => `${r.n} time${r.n === 1 ? "" : "s"}: <b>${num(r.value)} BB</b> worse on average`)
+        "BB lost by leak", (r) => `${r.n} time${r.n === 1 ? "" : "s"}: <b>${num(r.value)} BB</b> lost in expected value, in total`)
     : el("p", "empty", "No leaks found yet."));
   two.append(streets, habits); body.append(two);
 
   if (d.leaks.length) { const t = chartBox("Leaks this session, as a table", "The same numbers as the chart above."); t.append(leakTable(d.leaks, false)); body.append(t); }
   const earlier = chartBox("From your earlier sessions", "The coach remembers these and points them out when a spot fits.");
   earlier.append(d.earlier.length ? leakTable(d.earlier, true) : el("p", "empty", "Nothing yet. Leaks are saved when a hand ends and carry over to your next table in this browser."));
-  body.append(earlier);
+  body.append(earlier, badgeBox(board));
+}
+// All sessions in this browser: every number is from saved session summaries (code, no model).
+async function openProgress() {
+  const body = $("stats-body"); body.replaceChildren(el("p", "empty", "Loading…"));
+  let p;
+  try { p = await api(`/api/table/${sid}/progress`); } catch (err) { return body.replaceChildren(el("p", "empty", err.message)); }
+  const rows = p.sessions, rated = rows.filter((r) => r.best_pct != null), mine = rows.find((r) => r.this);
+  const tile = (k, v, sub) => { const t = el("div", "tile"); t.append(el("div", "k", k), el("div", "v", v)); if (sub) t.append(el("div", "sub", sub)); return t; };
+  const tiles = el("div", "tiles");
+  const first = rated[0], last = rated.at(-1);
+  tiles.append(tile("Sessions", rows.length, "with at least one decision"),
+    tile("Hands played", rows.reduce((a, r) => a + r.hands, 0), "in every session together"),
+    tile("Best move found", last ? Math.round(last.best_pct) + "%" : "–",
+      !last ? "" : rated.length > 1 ? `latest session · ${Math.round(first.best_pct)}% in your first` : "only one session so far"),
+    tile("Lost per decision (expected)", last && last.bb_lost_per_decision != null ? num(last.bb_lost_per_decision) + " BB" : "–",
+      rated.length > 1 && first.bb_lost_per_decision != null ? `latest session · ${num(first.bb_lost_per_decision)} BB in your first` : "expected value given up per decision"));
+  body.replaceChildren(tiles);
+  if (rows.length < 2) return body.append(el("p", "empty",
+    "Your progress shows here once you have played two sessions in this browser. Each new table is a new session, and it remembers the earlier ones."));
+
+  const line = chartBox("Best move found, session by session", "Share of your decisions that matched the best move. Your current session is the last dot.");
+  line.append(rated.length ? sessionLine(rated) : el("p", "empty", "Sessions saved before December 3 don't have this number."));
+  const bars = chartBox("Lost to mistakes, per decision", "Expected " + (unit === "$" ? "play money" : "BB") + " given up against the best move, divided by the number of decisions. Lower is better.");
+  const lost = rows.filter((r) => r.bb_lost_per_decision != null);
+  bars.append(lost.length ? barChart(lost.map((r) => ({ name: sessionName(r, rows), value: r.bb_lost_per_decision, r })),
+    "BB lost per decision, by session", (x) => `${x.name}: <b>${num(x.value)} BB</b> per decision over ${x.r.decisions}`) : el("p", "empty", "Nothing to show yet."));
+  const two = el("div", "two"); two.append(line, bars); body.append(two);
+
+  if (p.habits.length) {
+    const h = chartBox("Your costliest habits: still there?", "How often each one happened, per 100 decisions: in your earlier sessions, and now.");
+    const t = el("table", "stats-table"), head = el("tr");
+    ["Habit", "Before", "Now"].forEach((x, i) => head.append(el("th", i ? "n" : "", x)));
+    t.append(head);
+    p.habits.forEach((r) => { const tr = el("tr");
+      const fmt = (v) => (v == null ? "–" : num(v));
+      const now = el("td", "n" + (r.now != null && r.before != null ? (r.now < r.before ? " better" : r.now > r.before ? " worse" : "") : ""), fmt(r.now));
+      tr.append(el("td", "", `You ${r.leak}, ${r.street}`), el("td", "n", fmt(r.before)), now); t.append(tr); });
+    h.append(t); body.append(h);
+  }
+  const list = chartBox("Sessions", "Oldest first. Result includes luck; the other numbers don't.");
+  const t = el("table", "stats-table"), head = el("tr");
+  ["Session", "Date", "Hands", "Best move", "Result"].forEach((x, i) => head.append(el("th", i > 1 ? "n" : "", x)));
+  t.append(head);
+  rows.forEach((r) => { const tr = el("tr", r.this ? "me" : "");
+    tr.append(el("td", "nowrap", sessionName(r, rows)), el("td", "nowrap", new Date(r.saved_at * 1000).toLocaleDateString([], { month: "short", day: "numeric" })),
+      el("td", "n", r.hands), el("td", "n", r.best_pct == null ? "–" : Math.round(r.best_pct) + "%"),
+      el("td", "n nowrap", r.result_bb == null ? "–" : signed(r.result_bb) + " BB")); t.append(tr); });
+  list.append(t); body.append(list);
+}
+const sessionName = (r, rows) => (r.this ? "This session" : "Session " + (rows.indexOf(r) + 1));
+function sessionLine(points) {  // best-move % by session, 0 to 100
+  const W = 420, H = 200, L = 40, R = 16, T = 14, B = 26;
+  const x = (i) => L + (W - L - R) * (points.length > 1 ? i / (points.length - 1) : 0.5), y = (v) => T + (H - T - B) * (1 - v / 100);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Best move found, by session: " + points.map((p) => Math.round(p.best_pct) + "%").join(", ") });
+  [0, 25, 50, 75, 100].forEach((t) => g.append(svg("line", { class: t ? "grid" : "zero", x1: L, x2: W - R, y1: y(t), y2: y(t) }),
+    svg("text", { x: L - 8, y: y(t) + 4, "text-anchor": "end" }, t + "%")));
+  if (points.length > 1) g.append(svg("path", { class: "line", d: points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.best_pct).toFixed(1)}`).join("") }));
+  points.forEach((p, i) => {
+    const dot = svg("circle", { class: "dot" + (p.this ? " now" : ""), cx: x(i), cy: y(p.best_pct), r: p.this ? 6 : 4 });
+    const hit = svg("circle", { cx: x(i), cy: y(p.best_pct), r: 14, fill: "transparent" });
+    hit.onmousemove = (e) => tip(e, `${p.this ? "This session" : "Session " + (i + 1)}: <b>${Math.round(p.best_pct)}%</b> of ${p.decisions} decisions`);
+    hit.onmouseleave = () => tip();
+    g.append(dot, hit);
+  });
+  const lastP = points.at(-1), lx = x(points.length - 1);
+  g.append(svg("text", { class: "val", x: lx, y: y(lastP.best_pct) - 12, "text-anchor": points.length > 1 ? "end" : "middle" }, Math.round(lastP.best_pct) + "%"));
+  return g;
+}
+// The share card: drawn here from the same /stats and /badges numbers. It never shows cards or the session ID.
+async function shareCard(d, board) {
+  await document.fonts.ready;
+  const W = 1200, H = 630, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"), font = (w, px) => `${w} ${px}px "Bricolage Grotesque", system-ui, sans-serif`;
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const brass = css("--brass"), chalk = css("--chalk"), muted = css("--muted");
+  g.fillStyle = css("--rail"); g.fillRect(0, 0, W, H);
+  const felt = g.createRadialGradient(W / 2, H / 2, 60, W / 2, H / 2, 700);
+  felt.addColorStop(0, css("--felt")); felt.addColorStop(1, css("--felt-dark"));
+  g.fillStyle = felt; g.beginPath(); g.roundRect(24, 24, W - 48, H - 48, 36); g.fill();
+  g.strokeStyle = brass; g.lineWidth = 3; g.stroke();
+  g.fillStyle = brass; g.font = font(800, 44); g.fillText("Don't Muck It", 72, 112);
+  g.fillStyle = muted; g.font = font(500, 24); g.fillText("No-Limit Hold'em against bots, with a coach that shows its math", 72, 150);
+  const pct = Math.round(100 * d.best_moves / d.decisions);
+  g.fillStyle = chalk; g.font = font(800, 150); g.fillText(pct + "%", 72, 330);
+  const wPct = g.measureText(pct + "%").width;
+  g.font = font(600, 28); g.fillText("best move found", 72 + wPct + 24, 282);
+  g.fillStyle = muted; g.font = font(500, 24); g.fillText(`${d.best_moves} of ${d.decisions} decisions`, 72 + wPct + 24, 318);
+  const bots = view.seats.length - 1;
+  const facts = [["Hands", String(d.hands)], ["Result", u(signed(d.result_bb) + " BB")],
+                 ["Table", view.seats[1].name.startsWith("Seat ") ? `Mystery, ${bots} bot${bots === 1 ? "" : "s"}` : `${bots} bot${bots === 1 ? "" : "s"}`]];
+  facts.forEach(([k, v], i) => {
+    const x = 72 + i * 300;
+    g.fillStyle = muted; g.font = font(500, 22); g.fillText(k, x, 400);
+    g.fillStyle = chalk; g.font = font(800, 40); g.fillText(v, x, 446);
+  });
+  const have = board.filter((b) => b.earned).map((b) => b.name);
+  let x = 72;
+  g.font = font(700, 22);
+  if (have.length) {
+    g.fillStyle = muted; g.font = font(500, 22); g.fillText(`Badges · ${have.length} of ${board.length}`, 72, 506); g.font = font(700, 22);
+    for (const [i, name] of have.entries()) {
+      const label = i === 4 && have.length > 5 ? `+${have.length - 4} more` : name, w = g.measureText(label).width + 36;
+      if (x + w > W - 72) break;
+      g.fillStyle = brass; g.beginPath(); g.roundRect(x, 524, w, 44, 22); g.fill();
+      g.fillStyle = "#1c1309"; g.fillText(label, x + 18, 553); x += w + 12;
+      if (label.startsWith("+")) break;
+    }
+  }
+  g.fillStyle = muted; g.font = font(500, 20); g.textAlign = "right"; g.fillText(location.host, W - 72, 112);
+  return new Promise((ok) => c.toBlob(ok, "image/png"));
+}
+async function openShare(d, board) {
+  const body = $("share-body"); body.replaceChildren(el("p", "empty", "Drawing…")); $("share").showModal();
+  const blob = await shareCard(d, board), url = URL.createObjectURL(blob);
+  const img = el("img", "share-img"); img.src = url;
+  img.alt = `Share card: best move found on ${Math.round(100 * d.best_moves / d.decisions)}% of ${d.decisions} decisions over ${d.hands} hands.`;
+  const save = el("a", "primary share-save", "Save image"); save.href = url; save.download = "dont-muck-it.png";
+  const row = el("div", "row"); row.append(save);
+  const file = new File([blob], "dont-muck-it.png", { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    const go = el("button", "ghost", "Share…"); go.type = "button";
+    go.onclick = () => navigator.share({ files: [file], title: "Don't Muck It" }).catch(() => {});
+    row.append(go);
+  }
+  body.replaceChildren(img, el("p", "empty", "Your numbers and badges from this session. No cards and no session ID."), row);
+  $("share").addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
+}
+$("close-share").onclick = () => $("share").close();
+// Badges: decided by code from your graded moves and saved sessions (no model). Earned first.
+function badgeBox(rows) {
+  const have = rows.filter((r) => r.earned).length;
+  const box = chartBox(`Badges · ${have} of ${rows.length}`, "Earned from your graded moves, in this session and earlier ones in this browser.");
+  const grid = el("ul", "badges");
+  rows.forEach((r) => {
+    const li = el("li", "badge-card" + (r.earned ? " earned" : ""));
+    const medal = svg("svg", { viewBox: "0 0 32 32", "aria-hidden": "true", class: "medal" });
+    medal.append(svg("circle", { cx: 16, cy: 16, r: 14 }),
+      svg("path", { d: r.earned ? "M9.5 16.5l4.5 4.5 9-10" : "M12 15v-2.5a4 4 0 0 1 8 0V15M10.5 15h11v7.5h-11z" }));
+    const text = el("div");
+    text.append(el("b", "", r.name), el("span", "goal", r.goal));
+    if (!r.earned) {
+      const bar = el("span", "bar"); bar.style.setProperty("--f", r.fraction);
+      text.append(el("span", "progress", r.progress), bar);
+    }
+    li.append(medal, text);
+    li.setAttribute("aria-label", `${r.name}, ${r.earned ? "earned" : "not yet: " + r.progress}. ${r.goal}`);
+    grid.append(li);
+  });
+  box.append(grid);
+  return box;
 }
 async function openInbox() {
   const body = $("inbox-body"); body.replaceChildren(el("p", "empty", "Loading…")); $("inbox").showModal();
@@ -1956,6 +2180,12 @@ async function openInbox() {
 $("open-inbox").onclick = openInbox;
 $("close-inbox").onclick = () => $("inbox").close();
 $("open-stats").onclick = openStats;
+$("stats-now").onclick = () => statsTab("now");
+$("stats-all").onclick = () => statsTab("all");
+$("stats").addEventListener("keydown", (e) => {  // arrow keys move between the two tabs
+  if (!["ArrowLeft", "ArrowRight"].includes(e.key) || !e.target.matches(".seg [role=tab]")) return;
+  const other = e.target.id === "stats-now" ? "stats-all" : "stats-now"; $(other).focus(); statsTab(other === "stats-now" ? "now" : "all");
+});
 $("close-stats").onclick = () => $("stats").close();
 $("stats").addEventListener("close", () => tip());
 

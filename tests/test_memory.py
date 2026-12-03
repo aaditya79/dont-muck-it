@@ -253,7 +253,7 @@ def test_a_mystery_table_comes_back_with_its_log_reads_and_last_explanation(clie
     while not s.reads:
         assert time.time() < deadline, "the Scout's read never arrived"
         time.sleep(0.01)
-    said = {"kind": "review", "headline": "Your move was 0.4 BB worse on average.", "claims": [], "queries": [], "blocked": [], "status": "passed"}
+    said = {"kind": "review", "headline": "Your move was 0.4 BB worse in expected value.", "claims": [], "queries": [], "blocked": [], "status": "passed"}
     s.explained["review:0"] = said
     play_hands(client, sid, 1)
     doc = saved(sid)
