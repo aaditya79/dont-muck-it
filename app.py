@@ -420,7 +420,10 @@ def _best(s: Session) -> dict | None:
     if s.mode != "hint" or not s.solved or s.table.actor != HUMAN:
         return None
     best = s.solved.best
+    # the price meter: the same spot row the coach cites, so the page and the coach never disagree
+    equity, price = s.solved.con.execute("SELECT equity_pct, pot_odds_pct FROM spot").fetchone()
     return {"hand": s.solved.info.hand, "move": best["move"], "raise_to_bb": best["raise_to_bb"],
+            "equity_pct": equity, "pot_odds_pct": price,
             "label": spot.describe(best), "moves": _moves(s.solved),
             "headline": coach.headline(s.solved, "hint"), "note": coach.memory_note(s.solved, "hint")}
 
@@ -575,6 +578,8 @@ async def get_coach(sid: str, kind: str, n: int | None = None):
         result = await asyncio.wait_for(asyncio.shield(task), COACH_WAIT_SECONDS)
     except asyncio.TimeoutError:
         raise HTTPException(504, "The coach is taking too long. Try again in a moment.")
+    except coach.CoachDropped:  # dropped while the page was waiting for it: the player moved on
+        return s.explained.get(key) or _moved_on(kind)
     except asyncio.CancelledError:
         if not task.cancelled():
             raise  # the request itself was dropped

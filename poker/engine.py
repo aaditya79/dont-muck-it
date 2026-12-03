@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pokerkit import Automation, NoLimitTexasHoldem
 
 from poker import bots
-from poker.strength import DECK, made_hand, strength
+from poker.strength import DECK, hand_label, made_hand, strength
 
 SMALL_BLIND, BIG_BLIND = 50, 100
 STARTING_BB = 100
@@ -361,6 +361,8 @@ class Table:
                 "position": h.positions[s] if h else None,
                 "cards": cards,
                 "rebuys": seat.rebuys,
+                # what the player holds, in words ("Pair of Queens · flush draw"): only on their own seat
+                **({"label": hand_label(list(h.hole[s]), list(h.board))} if s == for_seat and h else {}),
             })
         return {
             "hand": h.number if h else 0,

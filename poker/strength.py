@@ -128,3 +128,71 @@ def strength(hole: tuple[str, str], board: tuple[str, ...]) -> float:
         return preflop_strength(*hole)
     table = board_strength_table(tuple(board))
     return table.get(hole) or table[(hole[1], hole[0])]
+
+
+# ---- the label under the player's cards ------------------------------------------------------
+
+_PLURAL = {"T": "10s", "J": "Jacks", "Q": "Queens", "K": "Kings", "A": "Aces"}
+_HIGH = {"T": "10", "J": "Jack", "Q": "Queen", "K": "King", "A": "Ace"}
+
+
+def _plural(rank: str) -> str:
+    return _PLURAL.get(rank, rank + "s")
+
+
+def _straight_ranks(values: set[int]) -> bool:
+    """Five in a row among rank values 0..12 (2..A); the ace also plays low."""
+    vals = values | ({-1} if 12 in values else set())
+    return any(all(v + k in vals for k in range(5)) for v in range(-1, 9))
+
+
+def _straight_outs(hole: list[str], board: list[str]) -> int:
+    """How many ranks would complete a straight that uses at least one of the player's cards."""
+    ranks = {RANKS.index(c[0]) for c in hole + board}
+    board_ranks = {RANKS.index(c[0]) for c in board}
+    if _straight_ranks(ranks):
+        return 0
+    return sum(1 for r in range(13) if r not in ranks
+               and _straight_ranks(ranks | {r}) and not _straight_ranks(board_ranks | {r}))
+
+
+def hand_label(hole: list[str], board: list[str]) -> str:
+    """What the player holds, in words, for the label under their cards: "Pair of Queens · flush draw"."""
+    if not board:
+        a, b = sorted(hole, key=lambda c: RANKS.index(c[0]), reverse=True)
+        if a[0] == b[0]:
+            return f"Pocket {_plural(a[0])}"
+        return f"{_HIGH.get(a[0], a[0])} high" + (" · suited" if a[1] == b[1] else "")
+    cards = hole + board
+    rank = _EVAL.evaluate([Card.new(c) for c in board], [Card.new(c) for c in hole])
+    name = _EVAL.class_to_string(_EVAL.get_rank_class(rank))
+    counts = {r: sum(c[0] == r for c in cards) for r in RANKS}
+    by_count = lambda n: sorted((r for r in RANKS if counts[r] >= n), key=RANKS.index, reverse=True)
+    on_board = lambda r: sum(c[0] == r for c in board) >= 2 and not any(c[0] == r for c in hole)
+    if name == "High Card":
+        top = max(cards, key=lambda c: RANKS.index(c[0]))[0]
+        label = f"{_HIGH.get(top, top)} high"
+    elif name == "Pair":
+        r = by_count(2)[0]
+        label = f"Pair of {_plural(r)}" + (" on the board" if on_board(r) else "")
+    elif name == "Two Pair":
+        hi, lo = by_count(2)[:2]
+        label = f"Two pair, {_plural(hi)} and {_plural(lo)}"
+    elif name == "Three of a Kind":
+        label = f"Three {_plural(by_count(3)[0])}"
+    elif name == "Four of a Kind":
+        label = f"Four {_plural(by_count(4)[0])}"
+    else:  # straight, flush, full house, straight flush, royal flush
+        label = name[0] + name[1:].lower()
+    if len(board) < 5 and name in ("High Card", "Pair", "Two Pair", "Three of a Kind"):
+        draws = []
+        for suit in SUITS:
+            if sum(c[1] == suit for c in cards) == 4 and any(c[1] == suit for c in hole):
+                draws.append("flush draw")
+        outs = _straight_outs(hole, board)
+        if outs >= 2:
+            draws.append("straight draw")
+        elif outs == 1:
+            draws.append("inside straight draw")
+        label += "".join(f" · {d}" for d in draws)
+    return label

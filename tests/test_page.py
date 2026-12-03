@@ -97,3 +97,13 @@ def test_a_timeout_with_nothing_waiting_never_clears_the_panel():
       console.log(JSON.stringify({ after: panel() }));
     """)
     assert r["after"] == ["pill: Call"]
+
+
+def test_a_dropped_run_ends_the_explaining_line_with_moved_on():
+    r = _run("""
+      shownKey = "hint:6"; coach.kids = [node("pill", "Fold"), node("explaining", "…")];
+      const pending = askCoach("hint", 6); answer({ status: "skipped", headline: "No hint: you moved on.", claims: [] });
+      await showCoach(pending);
+      console.log(JSON.stringify({ after: panel() }));
+    """)
+    assert r["after"] == ["pill: Fold", "coach-msg quiet: No hint: you moved on."]

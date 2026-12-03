@@ -218,3 +218,19 @@ def test_a_review_still_waiting_for_a_model_when_the_player_acts_again_is_droppe
     assert moves == 2
     first = client.get(f"/api/table/{sid}/coach/review?n={n - 1}").json()
     assert first["status"] == "skipped" and first["headline"] == "No review: you moved on." and first["claims"] == []
+
+
+def test_a_page_waiting_on_a_review_that_gets_dropped_hears_moved_on_not_an_error(client):
+    """The page asks for a review while it waits for a slot; the player then moves on and the run is dropped."""
+    sid = client.post("/api/table", json={"bots": ["station"], "mode": "review"}).json()["session_id"]
+    s = server._session(sid)
+
+    async def wait_then_drop():
+        async def dropped():
+            await asyncio.sleep(0.05)
+            raise coach.CoachDropped()
+        s.tasks["review:7"] = asyncio.create_task(dropped())
+        return await server.get_coach(sid, "review", 7)
+
+    got = asyncio.run(wait_then_drop())
+    assert got["status"] == "skipped" and got["headline"] == "No review: you moved on."

@@ -238,7 +238,8 @@ main { position: relative; display: flex; flex-direction: column; min-height: 0;
 
 .bet { position: absolute; transform: translate(-50%, -50%); display: flex; align-items: flex-end; gap: 6px; font-weight: 600; font-size: 13px; white-space: nowrap; }
 .stack-chips { position: relative; width: 18px; height: calc(8px + var(--n) * 4px); flex: none; }
-.stack-chips i { position: absolute; left: 0; bottom: calc(var(--i) * 4px); width: 18px; height: 8px; border-radius: 50%;
+.stack-chips.two { width: 30px; }
+.stack-chips i { position: absolute; left: calc(var(--col, 0) * 12px); bottom: calc(var(--i) * 4px); width: 18px; height: 8px; border-radius: 50%;
   background: var(--brass); border: 1px solid #7d5c16; box-shadow: 0 2px 0 #7d5c16, 0 3px 3px rgba(0,0,0,.4); }
 .stack-chips i:nth-child(even) { background: #f0e6c8; }
 .chipfly { position: fixed; z-index: 20; pointer-events: none; }
@@ -446,6 +447,7 @@ dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
 .chal-card { background: rgba(0,0,0,.28); border: 1px solid rgba(217,169,63,.6); border-radius: 14px; padding: 16px; margin: 0 0 18px; }
 .chal-card h2, .chal h3 { margin: 0 0 6px; font-size: 20px; }
 .resume-card .primary { width: 100%; margin: 4px 0 8px; }
+
 .resume-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 700; }
 .resume-facts span + span::before { content: "·"; margin-right: 14px; color: var(--brass); }
 @media (max-width: 600px) { .resume-facts { flex-direction: column; } .resume-facts span + span::before { content: none; } }
@@ -509,6 +511,42 @@ dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
 @media (prefers-reduced-motion: reduce) {
   .card.deal, .card.flip, .seat.acting .plate, .explaining::before, .result-banner, .verdict .pill, .mini-seat, .avatar.thinking .ring circle, .bubble, .tipbox { animation: none; }
   * { transition: none !important; }
+}
+
+/* ---------- table polish ---------- */
+/* Fewer seats, a smaller table: less empty felt, and room for bigger cards. */
+.table-wrap[data-seats="2"], .table-wrap[data-seats="3"] { max-width: 880px; }
+.table-wrap[data-seats="4"], .table-wrap[data-seats="5"] { max-width: 960px; }
+.board .card { width: 64px; height: 92px; } .board .card .corner { font-size: 21px; } .board .card .s { font-size: 40px; margin-top: 22px; }
+.seat.hero .cards .card { width: 62px; height: 88px; } .seat.hero .cards .card .corner { font-size: 20px; } .seat.hero .cards .card .s { font-size: 33px; margin-top: 22px; }
+.plate .made { font-size: 12px; font-weight: 700; color: var(--brass); white-space: nowrap; }
+/* This street's moves, under the pot. */
+/* Out of the flow, so the board stays centred however many moves there are. */
+.street-strip { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); width: max-content; list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 340px; }
+.street-strip:empty { display: none; }
+.street-strip li { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: rgba(0,0,0,.3); color: var(--chalk); white-space: nowrap; }
+.street-strip li.raise { color: #f3d58a; } .street-strip li.fold { color: var(--muted); }
+/* Win chance against the price of a call (Hint mode, with a bet to call). */
+.meter { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 auto 6px; font-size: 14px; color: var(--chalk); }
+.meter .words b { font-weight: 800; } .meter .rel { font-weight: 800; }
+.meter.good .words b, .meter.good .rel { color: #7fdcaa; } .meter.bad .words b, .meter.bad .rel { color: #f19a8f; }
+.meter .bar { position: relative; width: 220px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); }
+.meter .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.meter.good .fill { background: var(--good); } .meter.bad .fill { background: var(--bad); }
+.meter .need { position: absolute; top: -3px; width: 2px; height: 12px; margin-left: -1px; background: var(--chalk); }
+/* In Hint mode the button for the best move glows softly. */
+.act.suggested { box-shadow: 0 0 0 2px var(--brass), 0 0 18px 4px rgba(217,169,63,.55); }
+@media (prefers-reduced-motion: no-preference) { .act.suggested { animation: glow 2.4s ease-in-out infinite; } }
+@keyframes glow { 50% { box-shadow: 0 0 0 2px var(--brass), 0 0 26px 8px rgba(217,169,63,.35); } }
+@media (max-width: 900px) {
+  .table-wrap[data-seats="2"], .table-wrap[data-seats="3"] { aspect-ratio: 1 / 1; }
+  .board .card { width: 42px; height: 60px; } .board .card .s { font-size: 16px; margin-top: 0; }
+  .seat.hero .cards .card { width: 48px; height: 68px; } .seat.hero .cards .card .r { font-size: 22px; } .seat.hero .cards .card .s { font-size: 17px; margin-top: 0; }
+  .table-wrap[data-seats="5"] .board .card, .table-wrap[data-seats="6"] .board .card { width: 34px; height: 48px; }  /* side seats need the room */
+  .seat.hero .plate:has(.made) { padding-bottom: 12px; }  /* the last-move tag sits under the hand label, not on it */
+  .plate .made { font-size: 11px; white-space: normal; line-height: 1.2; }
+  .street-strip { max-width: 220px; } .street-strip li { font-size: 11px; padding: 0 6px; }
+  .meter { font-size: 13px; margin-bottom: 4px; } .meter .bar { width: 180px; }
 }
 </style>
 </head>
@@ -614,12 +652,14 @@ dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
         <div class="center">
           <div class="board" id="board"></div>
           <div class="pot" id="pot"></div>
+          <ol class="street-strip" id="street-strip" aria-label="This street so far"></ol>
         </div>
         <div class="result-banner hidden" id="result" role="status"></div>
       </div>
     </div>
     <div class="dock">
       <p class="bbtip hidden" id="bbtip"><span><b>BB</b> = big blind, the table's minimum bet.</span> <button class="ghost" type="button">Got it</button></p>
+      <div class="meter hidden" id="meter"></div>
       <dl class="math" id="math"></dl>
       <div class="actions" id="actions"></div>
     </div>
@@ -665,6 +705,8 @@ const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
 const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STEP_MS = CALM ? 120 : 550, THINK_MS = 450;
 let STYLES = [], sid = null, mode = "hint", view = null, busy = false, said = {}, reads = {};
+let turnBest = null;   // in Hint mode, code's best move for the decision in front of the player (meter and glow)
+let sayOrder = 0;      // the order of moves this street, for the strip by the pot
 let turnN = 0;         // the number of the player's next decision; the coach's hint and review of a move carry it
 let explained = {};    // "hint:3" or "review:3" -> what the coach said about decision 3
 let waiting = new Set();  // the same keys, while the coach is still working on them
@@ -867,7 +909,7 @@ async function startGame(data) {
   $("sid").textContent = sid; $("menu").open = false;
   showBBTip();
   setModeButtons(); $("log").replaceChildren(); $("answers").replaceChildren();
-  said = {}; explained = data.explained || {}; waiting = new Set(); whySlots = {}; handBox = null; faceUp = new Set(); dealtHand = 0;
+  said = {}; turnBest = null; explained = data.explained || {}; waiting = new Set(); whySlots = {}; handBox = null; faceUp = new Set(); dealtHand = 0;
   shownAmt = {}; lastLine = ""; thinking = null; talk = null; replay = null;
   challenge = data.challenge || null; challengeChip();
   if (data.log_missing) $("log").append(el("p", "coach-msg quiet", `Hand history isn't available for sessions saved before ${data.log_since}.`));
@@ -982,10 +1024,13 @@ function glyphs(codes) {
   return f;
 }
 // A bet as a small stack: more chips for a bigger bet, on a log scale (1 BB is one chip, 100 BB is five).
+// A stack that grows with the amount: 1 chip for a blind, up to two columns of 8 for a big pot.
 function chipStack(chips) {
-  const n = Math.max(1, Math.min(5, Math.round(Math.log2(chips / (view ? view.big_blind : 100) + 1) * 0.75)));
-  const s = el("span", "stack-chips"); s.style.setProperty("--n", n);
-  for (let i = 0; i < n; i++) { const c = el("i"); c.style.setProperty("--i", i); s.append(c); }
+  const bbs = chips / (view ? view.big_blind : 100);
+  const total = Math.max(1, Math.min(16, Math.round(Math.log2(bbs + 1) * 2)));
+  const s = el("span", "stack-chips" + (total > 8 ? " two" : "")), cols = total > 8 ? [total - 8, 8] : [total];
+  s.style.setProperty("--n", Math.max(...cols));
+  cols.forEach((n, col) => { for (let i = 0; i < n; i++) { const c = el("i"); c.style.setProperty("--i", i); c.style.setProperty("--col", col); s.append(c); } });
   return s;
 }
 
@@ -1054,6 +1099,7 @@ function render() {
     const face = seatAvatar(s), info = el("div", "info");
     if (thinking === s.seat) { face.classList.add("thinking"); face.style.setProperty("--think", THINK_MS + "ms"); }
     info.append(top, under); plate.append(face, info);
+    if (s.label && inHand && s.seat === 0) { const lbl = el("div", "row made", s.label); lbl.title = "What you hold now"; info.append(lbl); }
     if (!s.style && read) {  // the Scout's guess gets its own line on the plate
       const row = el("div", "row"), badge = el("span", "scout", read.style + " ?");
       badge.title = "The Scout's read, from this bot's public moves" + (read.reason ? ": " + read.reason : ".") + " A judgment, not a fact.";
@@ -1067,8 +1113,8 @@ function render() {
     wrap.append(seat);
     if (s.bet > 0) {
       // On a phone the cards fill the middle, so a side seat's bet sits just under its plate.
-      const b = !upright ? seatSpot(i, n, 27, 22)
-        : { x: p.x + (50 - p.x) * 0.2, y: p.y + (p.y < 25 ? 15 : p.y > 75 ? -17 : 12) };
+      const b = !upright ? seatSpot(i, n, 31, 24)  // between the seat and the (wider) board
+        : { x: p.x + (50 - p.x) * 0.2, y: p.y + (p.y < 25 ? (n <= 3 ? 21 : 15) : p.y > 75 ? -17 : 12) };  // a square table (1-2 bots) is shorter
       const bet = el("div", "bet"); bet.style.left = b.x + "%"; bet.style.top = b.y + "%";
       bet.append(chipStack(s.bet), u(bb(s.bet))); wrap.append(bet);
     }
@@ -1092,6 +1138,12 @@ function render() {
   lastBoard = view.board.length;
   const pot = $("pot"); pot.replaceChildren();
   if (view.pot) { const amt = el("span"); countTo(amt, "pot", view.pot, (c) => u("Pot " + bb(c))); pot.append(chipStack(view.pot), amt); } else shownAmt.pot = 0;
+  const strip = $("street-strip"), moves = Object.entries(said).sort(([, a], [, b]) => (a.order || 0) - (b.order || 0));
+  strip.replaceChildren(...moves.map(([seat, m]) => {
+    const who = +seat === 0 ? "You" : (view.seats.find((x) => x.seat === +seat) || {}).name || "Seat " + seat;
+    return el("li", "m " + m.kind, `${who} ${m.verb.toLowerCase()}${m.amount ? " " + bb(m.amount) : ""}${m.all_in ? " · all in" : ""}`);
+  }));
+  wrap.dataset.seats = view.seats.length;  // the table's size follows the number of seats
   const banner = $("result");
   if (view.result) { setText(banner, resultText(view.result, view.seats.map((s) => s.name))); banner.className = "result-banner" + (view.result.winners.includes(0) ? " mine" : ""); }
   else banner.className = "result-banner hidden";
@@ -1134,7 +1186,7 @@ function renderActions() {
   const call = button("call", lg.can_check ? "Check" : `Call ${bb(lg.to_call)}`, "C");
   call.onclick = () => act(lg.can_check ? "check" : "call");
   box.append(fold, call);
-  if (!lg.can_raise) return;
+  if (!lg.can_raise) return glowBest();
   const maxBet = Math.max(...view.seats.map((s) => s.bet));
   const word = view.street !== "preflop" && maxBet === 0 ? "Bet" : innerWidth <= 900 ? "Raise" : "Raise to";  // nobody has bet yet: it's a bet
   const rb = el("div", "raise-box"), presets = el("div", "presets");
@@ -1159,6 +1211,13 @@ function renderActions() {
   });
   rb.append(presets, slider);
   box.append(rb, go);
+  glowBest();
+}
+function glowBest() {
+  if (!turnBest || mode !== "hint" || !view.legal) return;
+  const sel = turnBest.move === "fold" ? ".act.fold" : turnBest.move === "raise" ? ".act.raise" : ".act.call";
+  const b = document.querySelector("#actions " + sel);
+  if (b) { b.classList.add("suggested"); b.title = "The best move, worked out by code"; }
 }
 
 // F folds, C checks or calls, R moves to the size slider, Enter confirms the size (or deals the next hand).
@@ -1179,10 +1238,22 @@ document.addEventListener("keydown", (e) => {
 });
 
 function renderMath() {
-  const lg = view.legal, rows = [];
+  const lg = view.legal, rows = [], meter = $("meter");
+  const priced = !!(lg && lg.to_call && turnBest && mode === "hint" && turnBest.equity_pct != null && !replay);
+  meter.classList.toggle("hidden", !priced);
+  if (priced) {
+    const win = turnBest.equity_pct, need = turnBest.pot_odds_pct, ahead = win >= need;
+    meter.className = "meter " + (ahead ? "good" : "bad");
+    const bar = el("span", "bar"), fill = el("span", "fill"), tick = el("span", "need");
+    fill.style.width = Math.min(100, win) + "%"; tick.style.left = Math.min(100, need) + "%"; bar.append(fill, tick); bar.setAttribute("aria-hidden", "true");
+    const text = el("span", "words");
+    text.append(el("b", "", `You win ${win}%`), el("span", "rel", ahead ? " ≥ " : " < "), el("span", "", `need ${need}% to call`));
+    meter.replaceChildren(text, bar);
+    meter.title = "Your chance to win against their range (spot.equity_pct), and the share of the final pot a call costs (spot.pot_odds_pct)";
+  }
   if (lg) {
     rows.push(["To call", lg.to_call ? bb(lg.to_call) : "nothing"]);
-    if (lg.to_call) rows.push(["Your share of the final pot", Math.round((100 * lg.to_call) / (view.pot + lg.to_call)) + "%"]);
+    if (lg.to_call && !priced) rows.push(["Your share of the final pot", Math.round((100 * lg.to_call) / (view.pot + lg.to_call)) + "%"]);
     rows.push(["Your stack", bb(view.seats[0].stack)]);
   }
   $("math").replaceChildren(...rows.map(([k, v]) => { const d = el("div"); d.append(el("dt", "", k), el("dd", "", v)); return d; }));
@@ -1446,10 +1517,11 @@ async function showCoach(pending) {
   const slot = $("coach").querySelector(".explaining");
   if (err && err.busy && !slot) return;  // nothing is waiting on screen: never clear the best move for this
   if (err) return slot ? slot.replaceWith(el("p", "coach-msg quiet" + (err.busy ? " coach-busy" : ""), err.message)) : coachNote(err.message);
+  if (slot && c.status === "skipped") return slot.replaceWith(el("p", "coach-msg quiet", c.headline));  // dropped: the player moved on
   if (slot) slot.replaceWith(claimsBlock(c)); else $("coach").replaceChildren(coachCard(c));
   coachSpoke(); placeTip();
 }
-function myTurn(data, hint) { showBest(data.best, `hint:${data.n}`); showCoach(hint); }
+function myTurn(data, hint) { turnBest = data.best; showBest(data.best, `hint:${data.n}`); showCoach(hint); renderActions(); renderMath(); }
 
 /* ---------- questions ---------- */
 async function ask(question) {
@@ -1595,7 +1667,7 @@ async function playSteps(steps, first = {}) {
     blip(ev.action === "board" || ev.action === "deal" ? "card" : ["call", "bet", "raise"].includes(ev.action) ? "chip" : "");
     if (ev.action === "board" || streetOver) said = {};
     else if (ev.seat != null && ev.action !== "end" && ev.action !== "deal") {
-      said[ev.seat] = { kind: ev.action === "bet" ? "raise" : ev.action, all_in: ev.all_in,
+      said[ev.seat] = { kind: ev.action === "bet" ? "raise" : ev.action, all_in: ev.all_in, order: ++sayOrder,
         verb: { fold: "Fold", check: "Check", call: "Call", bet: "Bet", raise: "Raise" }[ev.action],
         amount: ev.action === "bet" || ev.action === "raise" ? ev.amount : 0 };
     }
@@ -1611,7 +1683,7 @@ async function playSteps(steps, first = {}) {
 }
 
 async function deal() {
-  if (busy || replay) return; busy = true; render();
+  if (busy || replay) return; busy = true; turnBest = null; render();
   try {
     coachIdle();
     const data = await api(`/api/table/${sid}/deal`, {}); setReads(data);
@@ -1635,7 +1707,7 @@ async function outOfStep(err) {
 }
 
 async function act(action, amount) {
-  if (busy || replay) return; busy = true; render();
+  if (busy || replay) return; busy = true; turnBest = null; render();
   const n = turnN;  // the number of the decision being made now
   try {
     const data = await api(`/api/table/${sid}/act`, { action, amount }); setReads(data);
