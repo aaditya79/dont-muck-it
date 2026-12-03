@@ -387,3 +387,21 @@ def test_a_clear_spot_and_a_quick_close_spot_never_wait_on_the_clock(monkeypatch
     s = clear_spot()  # already on the fast model: no clock, nothing to fall back to
     result, _ = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
     assert result.status == "passed" and result.info["quick"] is False
+
+
+def test_cancelled_slow_runs_give_back_every_model_slot(monkeypatch):
+    # 30 close spots at once on a slow day: each is cancelled (running, or still queued for a slot) and
+    # re-run on the fast model. Afterwards all 3 slots must be free and nothing left waiting.
+    monkeypatch.setattr(coach, "SLOW_SECONDS", 0.2)
+    s = close_spot()
+
+    def models(name):
+        steps = [READ_ACTIONS, READ_SPOT, answer(s)]
+        return SlowModel(steps) if name == coach.MODEL else ScriptedModel(steps)
+
+    async def many():
+        return await asyncio.gather(*(coach.advise(s, "hint", models) for _ in range(30)))
+
+    results = asyncio.run(many())
+    assert all(r.status == "passed" and r.info["quick"] for r in results)
+    assert coach._slots.free == 3 and not any(t.waiter and not t.waiter.done() for *_, t in coach._slots.queue)

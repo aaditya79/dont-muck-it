@@ -488,7 +488,7 @@ def _best(s: Session) -> dict | None:
     call = next((a for a in s.solved.actions if a["move"] == "call"), None)
     return {"hand": s.solved.info.hand, "move": best["move"], "raise_to_bb": best["raise_to_bb"],
             "meter": call and call["_meter"],
-            "label": spot.describe(best), "moves": _moves(s.solved),
+            "label": spot.describe(best), "moves": _moves(s.solved), "route": coach.pick_route(s.solved).kind,
             "headline": coach.headline(s.solved, "hint"), "note": coach.memory_note(s.solved, "hint")}
 
 

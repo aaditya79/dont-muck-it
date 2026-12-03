@@ -88,6 +88,7 @@ Also in the app:
 | Data-flow control (blocked source, sourced numbers, right column and row) | `flow_guard.py` (`check_sql`, `check_claim`, `check_row`) | live |
 | Dynamic instructions | `coach.py` (`instructions`, `ask_instructions`) | live |
 | Model routing and reasoning effort | `coach.py` (`pick_route`): flash-lite for clear spots, flash at low effort for close ones | live |
+| Slow-model fallback | `coach.py` (`_guarded_in_time`): a close spot on flash that passes 20 s is cancelled and answered by flash-lite, still guarded, shown as a quick answer | live (fired on Dec 3 when flash took 56 to 198 s) |
 | Rate-limit handling | `coach.py` (`_run_agent`): 3 calls at a time, backoff, fallback model | live (one 429 backed off in an eval run) |
 | Second agent, run in parallel | `scout.py` (`scout_table`, one Scout run per bot at mystery tables), `app.py` (`_maybe_scout`) | live |
 | Memory across sessions | `leaks.py`, `storage.py`, `coach.py` (`remembered`, `memory_note`) | tests only |
