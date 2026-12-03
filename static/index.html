@@ -445,6 +445,10 @@ dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
   border-radius: 999px; padding: 4px 12px; cursor: pointer; white-space: nowrap; }
 .chal-card { background: rgba(0,0,0,.28); border: 1px solid rgba(217,169,63,.6); border-radius: 14px; padding: 16px; margin: 0 0 18px; }
 .chal-card h2, .chal h3 { margin: 0 0 6px; font-size: 20px; }
+.resume-card .primary { width: 100%; margin: 4px 0 8px; }
+.resume-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-weight: 700; }
+.resume-facts span + span::before { content: "·"; margin-right: 14px; color: var(--brass); }
+@media (max-width: 600px) { .resume-facts { flex-direction: column; } .resume-facts span + span::before { content: none; } }
 .chal-card p, .chal p { margin: 0 0 10px; color: var(--chalk); line-height: 1.4; }
 .chal-card .row, .chal .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 0; }
 .chal-card input, .chal input { flex: 1; min-width: 0; padding: 10px; border-radius: 8px; border: 0; font: inherit; }
@@ -515,6 +519,7 @@ dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
     <form class="setup-card" id="setup-form">
       <h1 class="logo"><span class="tilt">Don't</span><br>Muck It</h1>
       <div class="chal-card hidden" id="chal-card"></div>
+      <div class="chal-card resume-card hidden" id="resume-card"></div>
       <p class="tagline">Play hands against bots. When it's your turn, the coach shows the best move and the numbers behind it.</p>
 
       <fieldset>
@@ -1318,12 +1323,23 @@ function loadMove(best, key) {
   b.classList.add("loaded"); b.focus({ preventScroll: true }); b.scrollIntoView({ block: "nearest", behavior: CALM ? "auto" : "smooth" });
   setTimeout(() => b.classList.remove("loaded"), 1800);
 }
+// The Coach tab stops waiting after COACH_WAIT_MS (coach runs queue for a model when many tables are open).
+// The request keeps going: the hand log still gets the explanation, and so does the Coach tab if it is still on that move.
+const COACH_WAIT_MS = 45000, COACH_BUSY = "The coach is busy; the best move above still stands.";
 function askCoach(kind, n) {
   const key = `${kind}:${n}`;
   if (explained[key]) return Promise.resolve({ key, c: explained[key] });
   waiting.add(key); fillWhy(n);
-  const done = (out) => { waiting.delete(key); if (out.c) explained[key] = out.c; fillWhy(n); return out; };
-  return api(`/api/table/${sid}/coach/${kind}?n=${n}`).then((c) => done({ key, c }), (err) => done({ key, err }));
+  let gaveUp = false;
+  const done = (out) => {
+    waiting.delete(key); if (out.c) explained[key] = out.c; fillWhy(n);
+    const busy = gaveUp && out.c && shownKey === key && $("coach").querySelector(".coach-busy");
+    if (busy) { busy.replaceWith(claimsBlock(out.c)); coachSpoke(); }  // it came after all
+    return out;
+  };
+  const call = api(`/api/table/${sid}/coach/${kind}?n=${n}`).then((c) => done({ key, c }), (err) => done({ key, err }));
+  const late = new Promise((resolve) => setTimeout(() => { gaveUp = true; resolve({ key, err: Object.assign(new Error(COACH_BUSY), { busy: true }) }); }, COACH_WAIT_MS));
+  return Promise.race([call, late]);
 }
 const capFirst = (s) => s[0].toUpperCase() + s.slice(1);
 const moveName = (m) => capFirst(m.label) + (m.size === "all in" ? " · all in" : "");
@@ -1427,7 +1443,8 @@ async function showCoach(pending) {
   const { key, c, err } = await pending;
   if (key !== shownKey) return;  // the Coach tab has moved on; the hand log still gets this explanation
   const slot = $("coach").querySelector(".explaining");
-  if (err) return slot ? slot.replaceWith(el("p", "coach-msg quiet", err.message)) : coachNote(err.message);
+  if (err && err.busy && !slot) return;  // nothing is waiting on screen: never clear the best move for this
+  if (err) return slot ? slot.replaceWith(el("p", "coach-msg quiet" + (err.busy ? " coach-busy" : ""), err.message)) : coachNote(err.message);
   if (slot) slot.replaceWith(claimsBlock(c)); else $("coach").replaceChildren(coachCard(c));
   coachSpoke(); placeTip();
 }
@@ -1867,8 +1884,32 @@ $("stats").addEventListener("close", () => tip());
   if (saved) $("restore-id").value = saved;
   if (innerWidth <= 900) $("restore-id").placeholder = "Session ID";
   const invited = new URLSearchParams(location.search).get("challenge");
-  if (invited) challengeInvite(invited);
+  if (invited) challengeInvite(invited); else if (saved) resumeCard(saved);
 })();
+
+// Back on the setup screen with a table from before (a refresh, or a new visit): offer it first.
+async function resumeCard(id) {
+  let data;
+  try { data = await api(`/api/table/${encodeURIComponent(id)}`); }
+  catch (err) {  // gone (a restart without storage, or an old ID): don't offer it again
+    if (err.status === 404) { localStorage.removeItem("dmi_session"); $("restore-id").value = ""; }
+    return;
+  }
+  if ($("setup").classList.contains("hidden")) return;  // already at a table
+  const v = data.view, me = v.seats[0], card = $("resume-card");
+  const live = v.hand > 0 && !v.result && v.street !== "over";
+  const where = v.hand === 0 ? "No hands dealt yet" : live ? `Hand ${v.hand} is in progress` : `${v.hand} hand${v.hand === 1 ? "" : "s"} played`;
+  const go = el("button", "primary", "Continue your table"), drop = el("button", "quiet-link", "Start a new table instead");
+  go.type = "button"; drop.type = "button";
+  go.onclick = () => startGame(data).catch((err) => toast(err.message));
+  drop.onclick = () => { card.classList.add("hidden"); $("mini").classList.remove("hidden"); };
+  const facts = el("p", "resume-facts");
+  facts.append(el("span", "", where), el("span", "", `Your stack: ${bb(me.stack)}`),
+    el("span", "", data.challenge ? `Challenge · hand ${data.challenge.played} of ${data.challenge.hands}` : `${data.mode === "hint" ? "Hint" : "Review"} mode`));
+  card.replaceChildren(el("h2", "", "Continue your table"), facts,
+    el("p", "", `Against ${v.seats.slice(1).map((s) => s.name).join(", ")}.`), go, drop);
+  card.classList.remove("hidden"); $("mini").classList.add("hidden");  // the preview is of a new table, not this one
+}
 </script>
 </body>
 </html>
