@@ -34,6 +34,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import badges
 import caps
 import coach
 import leaks
@@ -78,6 +79,8 @@ class Session:
     sid: str = ""
     player: str = ""                                              # random ID kept by the player's browser
     memory: list[dict] = field(default_factory=list)              # leaks from this player's earlier sessions
+    earlier: list[dict] = field(default_factory=list)             # summaries of this player's earlier sessions
+    badges: set = field(default_factory=set)                      # badges the page has been told about
     saves: set = field(default_factory=set)                       # saves still being written
     unsaved: tuple | None = None                                  # the newest save waiting to be written
     reads: dict = field(default_factory=dict)                     # mystery tables: the Scout's read per seat
@@ -130,15 +133,17 @@ def _session(sid: str) -> Session:
     if not s and SESSION_ID.fullmatch(sid):  # not in this server's memory: it may have been saved
         doc = storage.open_store().get(f"sessions/{sid}.json")
         if doc:
+            earlier = _earlier(doc["player"], sid)
             s = _sessions[sid] = Session(
                 Table.restore(doc["table"]), doc["mode"], sid=sid, player=doc["player"],
                 decisions=[spot.Decision(**d) for d in doc["decisions"]], turns=doc["turns"],
-                memory=_memory(doc["player"], sid),
+                memory=_memory(earlier), earlier=earlier,
                 reads={int(seat): r for seat, r in doc.get("reads", {}).items()},
                 log=doc.get("log", []), explained=doc.get("explained", {}),
                 log_missing="log" not in doc and bool(doc["table"]["hands"]),
                 filmed=doc.get("filmed", 0), inbox=len(_inbox(doc["player"])),
                 challenge=doc.get("challenge"), nickname=doc.get("nickname", ""))
+            s.badges = _earned(s)  # already earned: no "new badge" note for these
     if not s:
         raise HTTPException(404, "No session found with that ID.")
     return s
@@ -146,13 +151,41 @@ def _session(sid: str) -> Session:
 
 # ---- saving, and memory across sessions ------------------------------------------------
 
-def _memory(player: str, but_not: str) -> list[dict]:
-    """Leaks from this player's earlier sessions, added up."""
+def _earlier(player: str, but_not: str) -> list[dict]:
+    """Summaries of this player's earlier sessions, oldest first."""
     store = storage.open_store()
     keys = [k for k in store.keys(f"players/{player}/") if not k.endswith(f"/{but_not}.json")]
     docs = [store.get(k) for k in keys]
-    docs = sorted((d for d in docs if d), key=lambda d: d["saved_at"])[-MEMORY_SESSIONS:]
-    return leaks.merge([d["leaks"] for d in docs])
+    return sorted((d for d in docs if d), key=lambda d: d["saved_at"])
+
+
+def _memory(earlier: list[dict]) -> list[dict]:
+    """Leaks from the player's most recent earlier sessions, added up."""
+    return leaks.merge([d["leaks"] for d in earlier[-MEMORY_SESSIONS:]])
+
+
+def _results_bb(table: Table) -> list[float]:
+    return [spot.bb(h.result["payoffs"][HUMAN]) for h in table.history if h.result]
+
+
+def _measures(s: Session) -> dict:
+    return badges.measure([asdict(d) for d in s.decisions], _results_bb(s.table),
+                          len(s.table.seats) - 1, s.table.mystery, s.memory)
+
+
+def _earned(s: Session) -> set[str]:
+    return badges.earned(s.earlier, _measures(s))
+
+
+def _summary(s: Session, saved_at: float) -> dict:
+    """What later sessions need from this one: its leaks, its totals, and its badge measures."""
+    decisions, results, measures = [asdict(d) for d in s.decisions], _results_bb(s.table), _measures(s)
+    return {"session_id": s.sid, "saved_at": saved_at, "hands": len(results),
+            "decisions": len(decisions), "leaks": leaks.summarize(decisions),
+            "best_moves": sum(d["bb_lost"] <= leaks.MIN_BB for d in decisions),
+            "bb_lost": round(sum(d["bb_lost"] for d in decisions), 2), "result_bb": round(sum(results), 2),
+            "bots": len(s.table.seats) - 1, "mystery": s.table.mystery, "mode": s.mode,
+            "measures": measures, "badges": badges.session_badges(measures)}
 
 
 def _save(s: Session) -> None:
@@ -167,8 +200,7 @@ def _save(s: Session) -> None:
                "challenge": s.challenge, "nickname": s.nickname,
                # only finished hands: the table itself is saved between hands, and the log must match it
                "log": [dict(h, steps=list(h["steps"])) for h in s.log if h.get("result")], "explained": dict(s.explained)}
-    summary = {"session_id": s.sid, "saved_at": session["saved_at"], "hands": len(session["table"]["hands"]),
-               "decisions": len(decisions), "leaks": leaks.summarize(decisions)}
+    summary = _summary(s, session["saved_at"])
 
     def write(session: dict, summary: dict) -> None:
         try:
@@ -405,7 +437,14 @@ def _state(sid: str, s: Session, **extra) -> dict:
             "n": len(s.decisions), "best": _best(s),
             "coach_pending": [kind for kind, n in (("hint", len(s.decisions)), ("review", len(s.decisions) - 1))
                               if f"{kind}:{n}" in s.tasks and (kind == "review" or s.table.actor == HUMAN)],
-            "inbox": s.inbox, **extra}
+            "inbox": s.inbox, "new_badges": _new_badges(s), **extra}
+
+
+def _new_badges(s: Session) -> list[dict]:
+    """Badges earned since the page was last told, each told once."""
+    new = _earned(s) - s.badges
+    s.badges |= new
+    return [{"name": b.name, "goal": b.goal} for b in badges.BADGES if b.key in new]
 
 
 def _moves(solved: spot.Spot) -> list[dict]:
@@ -465,10 +504,12 @@ async def new_table(req: NewTable):
     except ValueError as e:
         raise HTTPException(400, str(e))
     sid, player = secrets.token_urlsafe(16), req.player_id or secrets.token_urlsafe(16)
-    memory = await asyncio.to_thread(_memory, player, sid)
+    earlier = await asyncio.to_thread(_earlier, player, sid)
     notes = await asyncio.to_thread(_inbox, player)
-    _sessions[sid] = Session(table, req.mode, sid=sid, player=player, memory=memory, inbox=len(notes),
-                             challenge=req.challenge, nickname=re.sub(r"[^\w .'-]", "", req.nickname or "").strip()[:20])
+    s = _sessions[sid] = Session(table, req.mode, sid=sid, player=player, memory=_memory(earlier), earlier=earlier,
+                                 inbox=len(notes), challenge=req.challenge,
+                                 nickname=re.sub(r"[^\w .'-]", "", req.nickname or "").strip()[:20])
+    s.badges = _earned(s)
     return _state(sid, _sessions[sid])
 
 
@@ -628,6 +669,43 @@ async def stats(sid: str):
         "leaks": leaks.summarize(rows("SELECT * FROM history")),
         "earlier": s.memory,
     }
+
+
+@app.get("/api/table/{sid}/badges")
+async def badge_board(sid: str):
+    """Every badge, earned or not, with progress. Code only."""
+    s = _session(sid)
+    return badges.board(s.earlier, _measures(s))
+
+
+@app.get("/api/table/{sid}/progress")
+async def progress(sid: str):
+    """The player's sessions in this browser, oldest first, ending with this one. Code only, no model."""
+    s = _session(sid)
+    before = [r for r in s.earlier if r.get("decisions")]
+    now = [r for r in [_summary(s, time.time())] if r["decisions"]]
+    return {"sessions": [_progress_row(r, False) for r in before] + [_progress_row(r, True) for r in now],
+            "habits": _habit_trend(before, now)}
+
+
+def _progress_row(r: dict, this: bool) -> dict:
+    """One session. Summaries saved before December 3 have no best-move count, result or BB lost: those are None."""
+    n = r["decisions"]
+    return {"session": r["session_id"][:8], "saved_at": r["saved_at"], "this": this, "hands": r["hands"], "decisions": n,
+            "best_pct": round(100 * r["best_moves"] / n, 1) if "best_moves" in r else None,
+            "bb_lost_per_decision": round(r["bb_lost"] / n, 2) if "bb_lost" in r else None,
+            "result_bb": r.get("result_bb")}
+
+
+def _habit_trend(before: list[dict], now: list[dict], top: int = 3) -> list[dict]:
+    """The costliest habits over every session, and how often each happened per 100 decisions, before and now."""
+    def rate(rows: list[dict], leak: str, street: str) -> float | None:
+        n = sum(r["decisions"] for r in rows)
+        times = sum(x["decisions"] for r in rows for x in r["leaks"] if (x["leak"], x["street"]) == (leak, street))
+        return round(100 * times / n, 1) if n else None
+    merged = leaks.merge([r["leaks"] for r in before + now])[:top]
+    return [{"leak": m["leak"], "street": m["street"], "before": rate(before, m["leak"], m["street"]),
+             "now": rate(now, m["leak"], m["street"])} for m in merged]
 
 
 @app.get("/api/table/{sid}/inbox")

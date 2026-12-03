@@ -18,7 +18,7 @@ Each takes two or three minutes. Amounts are in big blinds (BB); the ⋯ menu ca
 1. **Get a hint and check where its numbers come from.**
    1. Open the app. Leave Opponents at 1 and Coaching on **Hint**, and press **Sit down**.
    2. On your turn the Coach tab shows a **Best move** pill at once (code has it in about 0.2 s)
-      and a bar for what each legal move gains on average.
+      and a bar for what each legal move is expected to gain.
    3. A few seconds later the coach's reasons appear under the bars. Each has a small tag such as
       `actions.ev_bb` or `spot.equity_pct`: the table cell its number was read from.
    4. Open **How the coach checked this** to see the SQL it ran and anything the flow guard blocked.
@@ -26,7 +26,7 @@ Each takes two or three minutes. Amounts are in big blinds (BB); the ⋯ menu ca
 2. **Make a mistake, see it graded, and restore the session.**
    1. Open ⋯ and press **New table**. Press **+** twice for 3 opponents, choose **Review**, **Sit down**.
    2. Play a few hands and, when someone bets and your cards are weak, **Call** anyway.
-   3. The Coach tab grades the move ("1.8 BB worse on average than the best move") and explains why.
+   3. The Coach tab grades the move ("1.8 BB worse in expected value than the best move") and explains why.
    4. When a hand has finished, open the **Hand log** tab and press **Replay** on it to step through
       the hand with the coach's review at each of your moves.
    5. Press the chart icon for **Stats**: your results, mistakes by street and your most common leaks.
@@ -70,6 +70,10 @@ Also in the app:
   agent reads each bot's public moves and names a style, which the solver then uses.
 - **Film study inbox**: every 12 hands a background coach run reviews the stretch and posts
   verified notes to the inbox icon.
+- **Badges, progress and a share card** (code, no model). Nine badges are earned from graded moves
+  and saved sessions (`badges.py`). Stats → **All sessions** compares this browser's sessions:
+  best-move rate, BB lost per decision, and whether your costliest habits are showing up less.
+  **Make a share card** draws a PNG of the session's numbers in the page, with no cards and no session ID.
 - **Hand replay**, a first-hand walkthrough, table talk from a fixed line bank (no model), and a
   BB / play-money $ display switch. Stored numbers stay in BB.
 
