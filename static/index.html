@@ -570,7 +570,7 @@ ul.badges { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-t
 .badge-card .progress { font-size: 12px; color: var(--chalk); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .badge-card .bar { height: 4px; border-radius: 2px; background: #36424c; position: relative; overflow: hidden; }
 .badge-card .bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--f) * 100%); background: var(--brass); border-radius: 2px; }
-@media (max-width: 600px) { ul.badges { grid-template-columns: 1fr; } }
+
 
 /* ---------- progress ---------- */
 .seg { display: flex; gap: 4px; margin: 16px 24px 0; padding: 4px; background: var(--slate); border: 1px solid #36424c; border-radius: var(--r-md); width: max-content; max-width: calc(100% - 40px); }
@@ -683,7 +683,7 @@ p.quick { margin: 0 0 var(--s2); font-size: 12px; color: var(--muted); }
   .table-wrap { margin-bottom: 24px; }  /* the lowest seats sit near the rim */
 }
 /* very wide screens: a bigger table */
-@media (min-width: 2000px) { .table-wrap, .table-wrap[data-seats] { max-width: 1400px; } }
+@media (min-width: 2000px) { .table-wrap, .table-wrap[data-seats] { max-width: 1680px; } }
 
 header { position: relative; }
 .badge-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none;
@@ -694,6 +694,51 @@ header { position: relative; }
   /* the banner sits in the clear column between the board and your seat, clear of every side seat */
   .result-banner { top: 49%; transform: translate(-50%, 0); max-width: 40%; font-size: 13px; padding: 8px 8px; }
 }
+
+/* the meter when showdown equity and the call's EV disagree: neither green nor red */
+.meter.close b { color: var(--chalk); }
+.meter.close .fill { background: #8a9aa5; }
+/* desktop seats wide enough for every bot's full name and style */
+@media (min-width: 901px) { .seat { width: 236px; } .plate .who, .plate .style { overflow: visible; text-overflow: clip; } }
+
+/* ---------- badge chips ---------- */
+ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--s4) var(--s3); }
+.badge-chip { position: relative; display: grid; justify-items: center; gap: var(--s1); width: 100%; padding: var(--s2) var(--s1);
+  background: none; border: 0; border-radius: var(--r-md); color: var(--chalk); text-align: center; cursor: default; }
+.badge-chip:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.badge-chip > b { font-size: 14px; white-space: nowrap; margin-top: var(--s1); }
+.badge-chip .sub { font-size: 12px; color: var(--muted); line-height: 1.3; font-variant-numeric: tabular-nums; }
+.badge-chip:not(.earned) > b { color: #b9c3ca; }
+.badge-chip .tip { position: absolute; bottom: calc(100% - 4px); left: 50%; transform: translateX(-50%); z-index: 5; width: max-content; max-width: 220px;
+  background: var(--card); color: var(--slate); font-size: 13px; line-height: 1.35; padding: var(--s2) var(--s3); border-radius: var(--r-sm);
+  box-shadow: 0 6px 18px rgba(0,0,0,.4); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .15s; }
+.badge-chip:hover .tip, .badge-chip:focus-visible .tip, .badge-chip.open .tip { opacity: 1; visibility: visible; }
+
+.chip { position: relative; display: block; width: var(--size); height: var(--size); flex: none; }
+.chip .disc { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 50%, var(--chip) 0 60%, transparent 60.5%),
+    repeating-conic-gradient(from -11.25deg, rgba(255,248,234,.88) 0 22.5deg, var(--chip) 22.5deg 45deg);
+  box-shadow: inset 0 0 0 2px rgba(0,0,0,.25), inset 0 -3px 6px rgba(0,0,0,.3), 0 3px 8px rgba(0,0,0,.45); }
+.chip .disc::before { content: ""; position: absolute; inset: 22%; border-radius: 50%; border: 2px solid rgba(255,248,234,.7); }
+.chip .icon { position: relative; width: 44%; height: 44%; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.chip .icon text { fill: var(--ink); stroke: none; font: 800 9.5px "Bricolage Grotesque", system-ui, sans-serif; }
+.chip .icon text:only-child { font-size: 8.5px; }
+.chip.earned .disc { box-shadow: inset 0 0 0 2px rgba(0,0,0,.25), inset 0 -3px 6px rgba(0,0,0,.3), 0 0 18px rgba(217,169,63,.55), 0 3px 8px rgba(0,0,0,.45); }
+.chip.earned .disc::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: linear-gradient(135deg, rgba(255,255,255,.32) 0%, rgba(255,255,255,0) 42%, rgba(255,255,255,0) 100%); }
+.chip.locked .disc { filter: grayscale(.85) saturate(.35) brightness(.72); }
+.chip.locked .icon { opacity: .55; }
+.chip .progress-ring { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); transform: rotate(-90deg); }
+.chip .progress-ring circle { fill: none; stroke-width: 3; }
+.chip .progress-ring .track { stroke: rgba(232,237,233,.12); }
+.chip .progress-ring .done { stroke: var(--brass); stroke-linecap: round; }
+
+/* the header note: mini chip and words side by side */
+.badge-note { display: flex; align-items: center; gap: var(--s2); text-align: left; }
+.badge-note .chip .disc::before { border-width: 1px; }
+@media (prefers-reduced-motion: no-preference) { .badge-note:not(.hidden) .chip { animation: chipflip .7s ease-out .15s backwards; } }
+@keyframes chipflip { from { transform: perspective(200px) rotateY(-360deg); } }
+@media (max-width: 600px) { ul.badges { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3) var(--s2); } .badge-chip > b { font-size: 13px; } }
 </style>
 </head>
 <body>
@@ -914,8 +959,10 @@ function setReads(data) {
 // It shows in the header bar, so it never covers a seat; clicks go through it.
 function badgeToast(list) {
   const t = $("badge-note");
-  t.replaceChildren((list.length === 1 ? "Badge earned: " : "Badges earned: ") + list.map((b) => b.name).join(", "),
+  const words = el("span", "words");
+  words.append((list.length === 1 ? "Badge earned: " : "Badges earned: ") + list.map((b) => b.name).join(", "),
     el("span", "goal", list.length === 1 ? list[0].goal : "See them in Stats."));
+  t.replaceChildren(chipEl(list[0].key, true, 1, 32), words);
   t.classList.remove("hidden");
   clearTimeout(badgeToast.h); badgeToast.h = setTimeout(() => t.classList.add("hidden"), 4500);
 }
@@ -1326,7 +1373,7 @@ function render() {
     }
     if (view.hand > 0 && s.seat === view.button) { const d = el("span", "dealer", "D"); d.setAttribute("aria-label", "Dealer button"); plate.append(d); }
     const last = said[s.seat];
-    if (last) plate.append(el("span", "tag " + last.kind, last.verb + (last.amount ? " " + (unit === "$" ? dollars(last.amount / view.big_blind) : bbNum(last.amount)) : "") + (last.all_in ? " · all in" : "")));
+    if (last && !view.result) plate.append(el("span", "tag " + last.kind, last.verb + (last.amount ? " " + (unit === "$" ? dollars(last.amount / view.big_blind) : bbNum(last.amount)) : "") + (last.all_in ? " · all in" : "")));
     seat.append(plate);
     if (talk && talk.seat === s.seat && Date.now() < talk.until) seat.append(el("span", "bubble" + (p.y < 30 ? " below" : ""), talk.text));
     wrap.append(seat);
@@ -1342,7 +1389,8 @@ function render() {
   const area = wrap.parentElement.getBoundingClientRect();
   const keepIn = (e, pad) => {
     e.style.animation = "none";  // measure at full size, not part-way through the pop
-    const r = e.getBoundingClientRect();
+    const r = [e, ...e.querySelectorAll(".avatar")].map((x) => x.getBoundingClientRect())
+      .reduce((a, b) => ({ left: Math.min(a.left, b.left), right: Math.max(a.right, b.right), top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) }));
     e.style.animation = "";
     const dx = r.left < area.left + pad ? area.left + pad - r.left : r.right > area.right - pad ? area.right - pad - r.right : 0;
     const dy = r.top < area.top + pad ? area.top + pad - r.top : r.bottom > area.bottom - pad ? area.bottom - pad - r.bottom : 0;
@@ -1497,12 +1545,14 @@ function renderMath() {
   const priced = !!(lg && lg.to_call && turnBest && mode === "hint" && turnBest.meter && !replay);
   meter.classList.toggle("hidden", !priced);
   if (priced) {
-    const { win_pct: win, need_pct: need, ahead } = turnBest.meter;  // from the call's own play-out: agrees with its ev
-    meter.className = "meter " + (ahead ? "good" : "bad");
+    const { win_pct: win, need_pct: need, ahead, close } = turnBest.meter;  // from the call's own play-out: agrees with its ev
+    meter.className = "meter " + (close ? "close" : ahead ? "good" : "bad");
     const bar = el("span", "bar"), fill = el("span", "fill"), tick = el("span", "need");
     fill.style.width = Math.min(100, win) + "%"; tick.style.left = Math.min(100, need) + "%"; bar.append(fill, tick); bar.setAttribute("aria-hidden", "true");
     const text = el("span", "words");
-    text.append(el("b", "", `You win ${win}%`), el("span", "rel", ahead ? " ≥ " : " < "), el("span", "", `need ${need}% to call`));
+    // close: showdown equity and the call's EV point different ways (players still to act may fold or add chips)
+    if (close) text.append(el("b", "", "Close: players still to act"), el("span", "", ` · win ${win}% vs need ${need}%`));
+    else text.append(el("b", "", `You win ${win}%`), el("span", "rel", ahead ? " ≥ " : " < "), el("span", "", `need ${need}% to call`));
     meter.replaceChildren(text, bar);
     meter.title = "If you call: your share of the chips you can win, against the hands that stay in (side pots counted), and the share a call costs";
   }
@@ -2328,18 +2378,10 @@ async function shareCard(d, board) {
   const notice = "Play money only. Don't Muck It is a training simulator for learning poker decisions. No real money is wagered or won, and nothing here is gambling, betting, or financial advice. For adults 18+.".split(" "), lines = [""];
   for (const w of notice) { const next = (lines.at(-1) + " " + w).trim(); if (g.measureText(next).width > W - 144) lines.push(w); else lines[lines.length - 1] = next; }
   lines.forEach((l, i) => g.fillText(l, 72, H - 44 - (lines.length - 1 - i) * 21));
-  const have = board.filter((b) => b.earned).map((b) => b.name);
-  let x = 72;
-  g.font = font(700, 22);
-  if (have.length) {
-    g.fillStyle = muted; g.font = font(500, 22); g.fillText(`Badges · ${have.length} of ${board.length}`, 72, 452); g.font = font(700, 22);
-    for (const [i, name] of have.entries()) {
-      const label = i === 4 && have.length > 5 ? `+${have.length - 4} more` : name, w = g.measureText(label).width + 36;
-      if (x + w > W - 72) break;
-      g.fillStyle = brass; g.beginPath(); g.roundRect(x, 468, w, 44, 22); g.fill();
-      g.fillStyle = "#1c1309"; g.fillText(label, x + 18, 497); x += w + 12;
-      if (label.startsWith("+")) break;
-    }
+  const have = board.filter((b) => b.earned);
+  if (have.length) {  // the same chips as in Stats, in a row
+    g.fillStyle = muted; g.font = font(500, 22); g.fillText(`Badges · ${have.length} of ${board.length}`, 72, 452);
+    have.forEach((b, i) => drawChip(g, b.key, 72 + 26 + i * 64, 494, 26));
   }
   g.fillStyle = muted; g.font = font(500, 20); g.textAlign = "right"; g.fillText(location.host, W - 72, 112);
   return new Promise((ok) => c.toBlob(ok, "image/png"));
@@ -2362,24 +2404,69 @@ async function openShare(d, board) {
 }
 $("close-share").onclick = () => $("share").close();
 // Badges: decided by code from your graded moves and saved sessions (no model). Earned first.
+
+/* ---------- badge chips ---------- */
+// Each badge is a casino chip in its own color with a line icon (24 x 24 paths, also drawn on the share card).
+const ring = (cx, cy, r) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`;
+const CHIP = {
+  first_hand: { color: "#2f7d5a", paths: ["M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5z", "M12 8.5l-2.6 3.2a1.6 1.6 0 0 0 2.6 1.8 1.6 1.6 0 0 0 2.6-1.8zM12 13.5v2.5"] },
+  clean_ten: { color: "#c99a2e", text: "10", paths: ["M14 17.5l2.5 2.5 5-5.5"] },
+  sharp: { color: "#b23b3b", paths: [ring(12, 12, 8.5), ring(12, 12, 4.8), ring(12, 12, 1.2)] },
+  plugged: { color: "#2f5f9e", paths: ["M12 3.5s6 6.8 6 10.8a6 6 0 0 1-12 0c0-4 6-10.8 6-10.8z", "M8.5 12.5l7 3.6M8.5 16.1l7-3.6"] },
+  ahead: { color: "#23807a", paths: ["M12 19.5V5M6 11l6-6 6 6"] },
+  full_table: { color: "#6a4a9c", paths: ["M7.5 12a4.5 3 0 1 0 9 0a4.5 3 0 1 0-9 0", ring(12, 4.5, 1.6), ring(12, 19.5, 1.6), ring(4.3, 8.3, 1.6), ring(19.7, 8.3, 1.6), ring(4.3, 15.7, 1.6), ring(19.7, 15.7, 1.6)] },
+  mystery: { color: "#2a2f34", paths: [ring(10, 10, 5.5), "M14.2 14.2L20 20"] },
+  century: { color: "#c4672a", text: "100", paths: [] },
+  regular: { color: "#e6dfcb", ink: "#2a2f34", paths: ["M5.5 6h13a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6z", "M4 10h16M8.5 3.5v4M15.5 3.5v4M8 13.5h2M14 13.5h2M8 16.5h2"] },
+};
+// A chip: the colored disc with its striped edge and inner ring, the icon, and for a locked badge a gold
+// progress ring around the outside. `size` in px.
+function chipEl(key, earned, fraction = 0, size = 96) {
+  const c = CHIP[key] || CHIP.first_hand, box = el("span", "chip" + (earned ? " earned" : " locked"));
+  box.style.setProperty("--chip", c.color); box.style.setProperty("--ink", c.ink || "#fff8ea"); box.style.setProperty("--size", size + "px");
+  const icon = svg("svg", { viewBox: "0 0 24 24", class: "icon", "aria-hidden": "true" });
+  c.paths.forEach((d) => icon.append(svg("path", { d })));
+  if (c.text) icon.append(svg("text", { x: c.paths.length ? 10 : 12, y: c.paths.length ? 13.5 : 15.5, "text-anchor": "middle" }, c.text));
+  const disc = el("span", "disc"); disc.append(icon); box.append(disc);
+  if (!earned) {  // progress toward it, as a gold arc around the rim (44 of 100 fills 44%)
+    const r = 47, around = 2 * Math.PI * r, arc = svg("svg", { viewBox: "0 0 100 100", class: "progress-ring", "aria-hidden": "true" });
+    arc.append(svg("circle", { cx: 50, cy: 50, r, class: "track" }));
+    if (fraction > 0) arc.append(svg("circle", { cx: 50, cy: 50, r, class: "done", "stroke-dasharray": `${(fraction * around).toFixed(1)} ${around.toFixed(1)}` }));
+    box.append(arc);
+  }
+  return box;
+}
+// The same chip on a canvas (the share card): disc, striped edge, inner ring and icon at (x, y) with radius r.
+function drawChip(g, key, x, y, r) {
+  const c = CHIP[key] || CHIP.first_hand;
+  g.save(); g.fillStyle = c.color; g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fill();
+  g.fillStyle = "rgba(255,248,234,.85)";
+  for (let i = 0; i < 8; i++) {  // 8 light stripes around the rim
+    const a = (i * Math.PI) / 4;
+    g.beginPath(); g.arc(x, y, r, a - 0.12, a + 0.12); g.arc(x, y, r * 0.78, a + 0.12, a - 0.12, true); g.closePath(); g.fill();
+  }
+  g.strokeStyle = "rgba(255,248,234,.7)"; g.lineWidth = Math.max(1, r * 0.05); g.beginPath(); g.arc(x, y, r * 0.66, 0, 2 * Math.PI); g.stroke();
+  const s = (r * 1.05) / 24;
+  g.translate(x - 12 * s, y - 12 * s); g.scale(s, s);
+  g.strokeStyle = g.fillStyle = c.ink || "#fff8ea"; g.lineWidth = 1.8; g.lineCap = g.lineJoin = "round";
+  c.paths.forEach((d) => g.stroke(new Path2D(d)));
+  if (c.text) { g.font = `800 ${c.text.length > 2 ? 8.5 : 9.5}px "Bricolage Grotesque", system-ui, sans-serif`; g.textAlign = "center"; g.fillText(c.text, c.paths.length ? 10 : 12, c.paths.length ? 13.5 : 15.5); }
+  g.restore();
+}
+
 function badgeBox(rows) {
   const have = rows.filter((r) => r.earned).length;
   const box = chartBox(`Badges · ${have} of ${rows.length}`, "Earned from your graded moves, in this session and earlier ones in this browser.");
-  const grid = el("ul", "badges");
+  const grid = el("ul", "badges"), small = matchMedia("(max-width: 600px)").matches;
   rows.forEach((r) => {
-    const li = el("li", "badge-card" + (r.earned ? " earned" : ""));
-    const medal = svg("svg", { viewBox: "0 0 32 32", "aria-hidden": "true", class: "medal" });
-    medal.append(svg("circle", { cx: 16, cy: 16, r: 14 }),
-      svg("path", { d: r.earned ? "M9.5 16.5l4.5 4.5 9-10" : "M12 15v-2.5a4 4 0 0 1 8 0V15M10.5 15h11v7.5h-11z" }));
-    const text = el("div");
-    text.append(el("b", "", r.name), el("span", "goal", r.goal));
-    if (!r.earned) {
-      const bar = el("span", "bar"); bar.style.setProperty("--f", r.fraction);
-      text.append(el("span", "progress", r.progress), bar);
-    }
-    li.append(medal, text);
-    li.setAttribute("aria-label", `${r.name}, ${r.earned ? "earned" : "not yet: " + r.progress}. ${r.goal}`);
-    grid.append(li);
+    // a button, so it takes focus by keyboard and by tap; the goal shows as a tip on hover, focus or tap
+    const li = el("li"), b = el("button", "badge-chip" + (r.earned ? " earned" : "")); b.type = "button";
+    const tip = el("span", "tip", r.goal); tip.setAttribute("role", "tooltip"); tip.id = `badge-tip-${r.key}`;
+    b.append(chipEl(r.key, r.earned, r.fraction, small ? 72 : 96), el("b", "", r.name), el("span", "sub", r.earned ? r.goal : r.progress), tip);
+    b.setAttribute("aria-label", `${r.name}, ${r.earned ? "earned" : "locked, " + r.progress}`);
+    b.setAttribute("aria-describedby", tip.id);
+    b.onclick = () => { const open = !b.classList.contains("open"); grid.querySelectorAll(".open").forEach((x) => x.classList.remove("open")); b.classList.toggle("open", open); };
+    li.append(b); grid.append(li);
   });
   box.append(grid);
   return box;

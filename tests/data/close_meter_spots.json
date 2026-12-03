@@ -1,0 +1,362 @@
+[
+ {
+  "table": 1,
+  "call": 5,
+  "equity_pct": 36.4,
+  "pot_odds_pct": 37.9,
+  "ev_bb": 0.3,
+  "close": true
+ },
+ {
+  "table": 2,
+  "call": 0,
+  "equity_pct": 34.2,
+  "pot_odds_pct": 35.0,
+  "ev_bb": 0.29,
+  "close": true
+ },
+ {
+  "table": 2,
+  "call": 7,
+  "equity_pct": 28.8,
+  "pot_odds_pct": 34.7,
+  "ev_bb": 0.24,
+  "close": true
+ },
+ {
+  "table": 2,
+  "call": 10,
+  "equity_pct": 28.4,
+  "pot_odds_pct": 38.4,
+  "ev_bb": 0.06,
+  "close": true
+ },
+ {
+  "table": 4,
+  "call": 16,
+  "equity_pct": 25.1,
+  "pot_odds_pct": 26.2,
+  "ev_bb": 0.66,
+  "close": true
+ },
+ {
+  "table": 6,
+  "call": 5,
+  "equity_pct": 36.7,
+  "pot_odds_pct": 38.6,
+  "ev_bb": 0.27,
+  "close": true
+ },
+ {
+  "table": 7,
+  "call": 0,
+  "equity_pct": 28.8,
+  "pot_odds_pct": 32.7,
+  "ev_bb": 0.21,
+  "close": true
+ },
+ {
+  "table": 7,
+  "call": 14,
+  "equity_pct": 36.4,
+  "pot_odds_pct": 37.7,
+  "ev_bb": 0.24,
+  "close": true
+ },
+ {
+  "table": 8,
+  "call": 7,
+  "equity_pct": 28.7,
+  "pot_odds_pct": 31.8,
+  "ev_bb": 0.4,
+  "close": true
+ },
+ {
+  "table": 8,
+  "call": 11,
+  "equity_pct": 32.1,
+  "pot_odds_pct": 32.2,
+  "ev_bb": 0.34,
+  "close": true
+ },
+ {
+  "table": 9,
+  "call": 15,
+  "equity_pct": 27.8,
+  "pot_odds_pct": 28.1,
+  "ev_bb": 0.51,
+  "close": true
+ },
+ {
+  "table": 12,
+  "call": 9,
+  "equity_pct": 27.9,
+  "pot_odds_pct": 31.2,
+  "ev_bb": 0.13,
+  "close": true
+ },
+ {
+  "table": 13,
+  "call": 5,
+  "equity_pct": 24.4,
+  "pot_odds_pct": 26.8,
+  "ev_bb": 0.17,
+  "close": true
+ },
+ {
+  "table": 14,
+  "call": 6,
+  "equity_pct": 20.8,
+  "pot_odds_pct": 22.1,
+  "ev_bb": 0.15,
+  "close": true
+ },
+ {
+  "table": 17,
+  "call": 3,
+  "equity_pct": 26.2,
+  "pot_odds_pct": 31.7,
+  "ev_bb": 0.47,
+  "close": true
+ },
+ {
+  "table": 18,
+  "call": 0,
+  "equity_pct": 26.9,
+  "pot_odds_pct": 29.1,
+  "ev_bb": 0.12,
+  "close": true
+ },
+ {
+  "table": 22,
+  "call": 11,
+  "equity_pct": 31.2,
+  "pot_odds_pct": 31.6,
+  "ev_bb": 0.37,
+  "close": true
+ },
+ {
+  "table": 23,
+  "call": 1,
+  "equity_pct": 28.3,
+  "pot_odds_pct": 30.9,
+  "ev_bb": 0.19,
+  "close": true
+ },
+ {
+  "table": 23,
+  "call": 13,
+  "equity_pct": 22.0,
+  "pot_odds_pct": 22.6,
+  "ev_bb": 0.41,
+  "close": true
+ },
+ {
+  "table": 26,
+  "call": 8,
+  "equity_pct": 29.2,
+  "pot_odds_pct": 31.6,
+  "ev_bb": 0.17,
+  "close": true
+ },
+ {
+  "table": 28,
+  "call": 3,
+  "equity_pct": 22.7,
+  "pot_odds_pct": 25.5,
+  "ev_bb": 0.14,
+  "close": true
+ },
+ {
+  "table": 28,
+  "call": 12,
+  "equity_pct": 19.8,
+  "pot_odds_pct": 25.3,
+  "ev_bb": 0.07,
+  "close": true
+ },
+ {
+  "table": 33,
+  "call": 5,
+  "equity_pct": 28.2,
+  "pot_odds_pct": 29.6,
+  "ev_bb": 0.06,
+  "close": true
+ },
+ {
+  "table": 34,
+  "call": 0,
+  "equity_pct": 23.1,
+  "pot_odds_pct": 24.3,
+  "ev_bb": 0.34,
+  "close": true
+ },
+ {
+  "table": 37,
+  "call": 2,
+  "equity_pct": 30.0,
+  "pot_odds_pct": 33.2,
+  "ev_bb": 0.25,
+  "close": true
+ },
+ {
+  "table": 37,
+  "call": 8,
+  "equity_pct": 31.3,
+  "pot_odds_pct": 38.7,
+  "ev_bb": 0.19,
+  "close": true
+ },
+ {
+  "table": 39,
+  "call": 5,
+  "equity_pct": 23.2,
+  "pot_odds_pct": 26.0,
+  "ev_bb": 0.35,
+  "close": true
+ },
+ {
+  "table": 39,
+  "call": 13,
+  "equity_pct": 35.2,
+  "pot_odds_pct": 35.6,
+  "ev_bb": 0.47,
+  "close": true
+ },
+ {
+  "table": 42,
+  "call": 1,
+  "equity_pct": 32.6,
+  "pot_odds_pct": 38.3,
+  "ev_bb": 0.15,
+  "close": true
+ },
+ {
+  "table": 42,
+  "call": 8,
+  "equity_pct": 21.6,
+  "pot_odds_pct": 34.9,
+  "ev_bb": 0.15,
+  "close": true
+ },
+ {
+  "table": 43,
+  "call": 0,
+  "equity_pct": 26.0,
+  "pot_odds_pct": 30.2,
+  "ev_bb": 0.17,
+  "close": true
+ },
+ {
+  "table": 47,
+  "call": 0,
+  "equity_pct": 24.8,
+  "pot_odds_pct": 34.2,
+  "ev_bb": 0.09,
+  "close": true
+ },
+ {
+  "table": 47,
+  "call": 8,
+  "equity_pct": 31.1,
+  "pot_odds_pct": 34.3,
+  "ev_bb": 0.3,
+  "close": true
+ },
+ {
+  "table": 48,
+  "call": 6,
+  "equity_pct": 20.1,
+  "pot_odds_pct": 27.4,
+  "ev_bb": 0.1,
+  "close": true
+ },
+ {
+  "table": 48,
+  "call": 9,
+  "equity_pct": 28.3,
+  "pot_odds_pct": 31.8,
+  "ev_bb": 0.12,
+  "close": true
+ },
+ {
+  "table": 49,
+  "call": 3,
+  "equity_pct": 23.0,
+  "pot_odds_pct": 25.8,
+  "ev_bb": 0.45,
+  "close": true
+ },
+ {
+  "table": 51,
+  "call": 1,
+  "equity_pct": 33.4,
+  "pot_odds_pct": 37.7,
+  "ev_bb": 0.16,
+  "close": true
+ },
+ {
+  "table": 52,
+  "call": 9,
+  "equity_pct": 29.7,
+  "pot_odds_pct": 31.2,
+  "ev_bb": 0.6,
+  "close": true
+ },
+ {
+  "table": 52,
+  "call": 10,
+  "equity_pct": 28.3,
+  "pot_odds_pct": 32.5,
+  "ev_bb": 0.33,
+  "close": true
+ },
+ {
+  "table": 54,
+  "call": 5,
+  "equity_pct": 19.6,
+  "pot_odds_pct": 25.4,
+  "ev_bb": 0.14,
+  "close": true
+ },
+ {
+  "table": 54,
+  "call": 12,
+  "equity_pct": 17.8,
+  "pot_odds_pct": 22.8,
+  "ev_bb": 0.46,
+  "close": true
+ },
+ {
+  "table": 54,
+  "call": 14,
+  "equity_pct": 24.0,
+  "pot_odds_pct": 27.8,
+  "ev_bb": 0.17,
+  "close": true
+ },
+ {
+  "table": 57,
+  "call": 16,
+  "equity_pct": 33.5,
+  "pot_odds_pct": 34.2,
+  "ev_bb": 0.36,
+  "close": true
+ },
+ {
+  "table": 58,
+  "call": 8,
+  "equity_pct": 21.5,
+  "pot_odds_pct": 24.5,
+  "ev_bb": 0.13,
+  "close": true
+ },
+ {
+  "table": 59,
+  "call": 4,
+  "equity_pct": 16.6,
+  "pot_odds_pct": 19.3,
+  "ev_bb": 0.31,
+  "close": true
+ }
+]

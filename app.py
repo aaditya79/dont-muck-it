@@ -469,7 +469,7 @@ def _new_badges(s: Session) -> list[dict]:
     """Badges earned since the page was last told, each told once."""
     new = _earned(s) - s.badges
     s.badges |= new
-    return [{"name": b.name, "goal": b.goal} for b in badges.BADGES if b.key in new]
+    return [{"key": b.key, "name": b.name, "goal": b.goal} for b in badges.BADGES if b.key in new]
 
 
 def _moves(solved: spot.Spot) -> list[dict]:
@@ -700,7 +700,7 @@ async def stats(sid: str):
 async def badge_board(sid: str):
     """Every badge, earned or not, with progress. Code only."""
     s = _session(sid)
-    return badges.board(s.earlier, _measures(s))
+    return badges.board(s.earlier, _measures(s), len(s.decisions))
 
 
 @app.get("/api/table/{sid}/progress")

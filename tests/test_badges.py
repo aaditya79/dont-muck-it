@@ -67,7 +67,9 @@ def test_the_board_lists_every_badge_earned_first():
     by = {r["key"]: r for r in rows}
     assert by["first_hand"]["earned"] and by["clean_ten"]["progress"] == "7 of 10"  # best of any session
     assert by["century"]["progress"] == "32 of 100" and by["century"]["fraction"] == 0.32
-    assert by["sharp"]["progress"] == "30 decisions needed in one session"
+    assert by["sharp"]["progress"] == "0 of 30 decisions" and by["sharp"]["fraction"] == 0
+    sharp = {r["key"]: r for r in badges.board([], measure([GOOD] * 3), decisions=12)}["sharp"]
+    assert (sharp["progress"], sharp["fraction"]) == ("12 of 30 decisions", 0.4)
 
 
 def test_a_new_badge_is_told_once_saved_and_not_told_again(client):

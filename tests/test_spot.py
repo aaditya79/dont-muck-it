@@ -282,7 +282,7 @@ def test_a_multiway_all_in_with_side_pots_matches_the_hand_count():
     s = side_pot_spot(hero_stack=9000, to_call=5000)
     call = action(s, "call")
     assert call["ev_bb"] == 30.0 and s.best["move"] == "call"
-    assert call["_meter"] == {"win_pct": 55.2, "need_pct": 34.5, "ahead": True}
+    assert call["_meter"] == {"win_pct": 55.2, "need_pct": 34.5, "ahead": True, "close": False}
     assert s.con.execute("SELECT equity_pct, pot_odds_pct FROM spot").fetchone() == (0.0, 34.5)
     assert call["equity_when_called"] == 0.0  # best hand of everyone left: never, though the call makes money
 
@@ -295,15 +295,15 @@ def test_a_short_call_wins_only_the_layers_it_covers():
     s = side_pot_spot(hero_stack=3000, to_call=3000)
     call = action(s, "call")
     assert call["ev_bb"] == 10.0
-    assert call["_meter"] == {"win_pct": 38.1, "need_pct": 28.6, "ahead": True}
+    assert call["_meter"] == {"win_pct": 38.1, "need_pct": 28.6, "ahead": True, "close": False}
     assert_meter_agrees(call)
 
 
 def test_the_meter_turns_red_exactly_when_calling_loses():
     # The hand-built river spots: QQ against AA loses 10 BB to call; against JJ wins 20 BB.
     lose, win = action(river_spot(("Qs", "Qh"), {"AA": 1.0}), "call"), action(river_spot(("Qs", "Qh"), {"JJ": 1.0}), "call")
-    assert lose["_meter"] == {"win_pct": 0.0, "need_pct": 33.3, "ahead": False} and lose["ev_bb"] < 0
-    assert win["_meter"] == {"win_pct": 100.0, "need_pct": 33.3, "ahead": True} and win["ev_bb"] > 0
+    assert lose["_meter"] == {"win_pct": 0.0, "need_pct": 33.3, "ahead": False, "close": False} and lose["ev_bb"] < 0
+    assert win["_meter"] == {"win_pct": 100.0, "need_pct": 33.3, "ahead": True, "close": False} and win["ev_bb"] > 0
     for shares in ({"KK": 0.98, "QJo": 0.02}, {"KK": 0.90, "QJo": 0.10}):
         assert_meter_agrees(action(all_in_raise_spot(shares), "call"))
 
@@ -344,3 +344,34 @@ def test_the_spot_table_the_meter_and_the_ev_agree_on_the_price_of_a_call():
                     table.act(HUMAN, "call" if lg["to_call"] else "check")
                 table.run_bots()
     assert seen >= 50 and multiway >= 15 and side_pots >= 5, (seen, multiway, side_pots)
+
+
+def test_the_meter_says_close_where_equity_and_the_call_ev_point_different_ways():
+    # The 45 call spots (from tests/close_meter_play.py) where "you win X% but need Y%" from showdown equity points
+    # the other way from the call's EV: each is flagged close, so the meter shows neither green nor red. Two
+    # spots from the same play where they agree are not.
+    import json
+    from pathlib import Path
+
+    from tests.close_meter_play import call_spots
+
+    recorded = json.loads((Path(__file__).parent / "data" / "close_meter_spots.json").read_text())
+    want = {(r["table"], r["call"]) for r in recorded} | {(0, 0), (1, 0)}
+    seen = {}
+    for t, k, s in call_spots(want):
+        if s is not None:
+            seen[(t, k)] = s
+        if len(seen) == len(want):
+            break
+    assert len(recorded) == 45
+    for r in recorded:
+        s = seen[(r["table"], r["call"])]
+        call = next(a for a in s.actions if a["move"] == "call")
+        equity, price = s.con.execute("SELECT equity_pct, pot_odds_pct FROM spot").fetchone()
+        assert (equity, price, call["ev_bb"]) == (r["equity_pct"], r["pot_odds_pct"], r["ev_bb"])  # the same spot
+        assert (equity >= price) != (call["ev_bb"] >= 0) and call["_meter"]["close"]
+    for key in [(0, 0), (1, 0)]:
+        if key in {(r["table"], r["call"]) for r in recorded}:
+            continue
+        call = next(a for a in seen[key].actions if a["move"] == "call")
+        assert call["_meter"]["close"] is False

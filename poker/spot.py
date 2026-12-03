@@ -464,13 +464,19 @@ class Spot:
             best = min([sc.hero_rank, *sc.ranks])
             if sc.hero_rank == best:
                 share += 1 / (1 + sc.ranks.count(best))
+        equity = round(100 * share / n, 1)
+        if call:  # showdown equity against the price can point the other way from the call's EV when players
+            # still to act may fold or add chips: the meter then says it's close instead of green or red
+            level = max(o.bet for o in info.opponents)  # the bet a call matches
+            still_to_act = any(o.stack > 0 and o.bet < level for o in info.opponents)
+            call["_meter"]["close"] = still_to_act and (equity >= price) != call["_meter"]["ahead"]
         return {
             "hand": info.hand, "street": STREETS[info.street], "board": " ".join(info.board),
             "hero_cards": " ".join(info.hero), "hero_class": hand_class(*info.hero),
             "position": info.position, "pot_bb": bb(info.pot), "to_call_bb": bb(info.to_call),
             "pot_odds_pct": price,
             "stack_bb": bb(info.stack), "opponents": len(info.opponents),
-            "equity_pct": round(100 * share / n, 1),
+            "equity_pct": equity,
             "hand_strength_pct": round(100 * strength(info.hero, info.board), 1),
         }
 

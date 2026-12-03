@@ -114,20 +114,27 @@ def session_badges(now: dict) -> list[str]:
     return [k for k, v in now.items() if v >= BY_KEY[k].target]
 
 
-def board(earlier: list[dict], now: dict) -> list[dict]:
-    """Every badge, earned or not, with how close the player is. Earned ones first."""
+def board(earlier: list[dict], now: dict, decisions: int = 0) -> list[dict]:
+    """Every badge, earned or not, with how close the player is. Earned ones first.
+
+    `decisions`: this session's graded decisions, to show how close a sharp session is (display only).
+    """
     have = earned(earlier, now)
     best = {k: max([now[k], *(e.get("measures", {}).get(k, 0) for e in earlier)]) for k in now}
     best.update(_totals(earlier, now, now["first_hand"]))
     rows = []
     for b in BADGES:
         v = best[b.key]
+        fraction = round(min(1.0, v / b.target), 3) if v > 0 else 0.0
         if b.key == "sharp":
-            progress = f"Best so far: {v:.0%}" if v else f"{SHARP_DECISIONS} decisions needed in one session"
+            if v:
+                progress = f"Best so far: {v:.0%}"
+            else:  # no rate yet: count the decisions toward the 30 a rate needs
+                progress, fraction = f"{min(decisions, SHARP_DECISIONS)} of {SHARP_DECISIONS} decisions", round(min(decisions, SHARP_DECISIONS) / SHARP_DECISIONS, 3)
         elif b.key == "ahead":
             progress = f"Best so far: +{v:g} BB" if v > 0 else f"Not ahead after {AHEAD_AFTER} hands yet"
         else:
             progress = f"{min(v, b.target):g} of {b.target:g}"
         rows.append({"key": b.key, "name": b.name, "goal": b.goal, "earned": b.key in have,
-                     "progress": progress, "fraction": round(min(1.0, v / b.target), 3) if v > 0 else 0.0})
+                     "progress": progress, "fraction": fraction})
     return sorted(rows, key=lambda r: not r["earned"])
