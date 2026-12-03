@@ -62,6 +62,8 @@ CLOSE_BB = 1.0                 # top two moves closer than this: a close spot
 # Reasoning effort for close spots. On the 10-spot close set (Dec 2): low passed 97% of first drafts at a
 # 8.8 s median (run 20261202-183632-7036acf), medium 77% at 26 s (run 20261202-181255-506b5e7).
 CLOSE_EFFORT = os.environ.get("CLOSE_EFFORT", "low")
+# A close spot on the stronger model that runs past this many seconds is cancelled and asked of the fast one.
+SLOW_SECONDS = float(os.environ.get("SLOW_SECONDS", "20"))
 MAX_TURNS = flow_guard.MAX_QUERIES + 4  # room for every allowed query, the limit notice, and the answer
 BACKOFF_SECONDS = (1, 4)       # waits before retrying the first model, then the other model gets one try
 ASSUMPTION = "against these bots, assuming no more betting (all in only if it wins by 3 BB or more)"  # what "best move" means here
@@ -548,15 +550,16 @@ async def _run_agent(route: Route, make_model: Callable[[str], Model], prompt: s
     raise last_error
 
 
-async def _guarded(route: Route, make_model, prompt: str, ctx: CoachContext, visitor: str | None = None):
+async def _guarded(route: Route, make_model, prompt: str, ctx: CoachContext, visitor: str | None = None,
+                   counted: bool = False):
     """Ask, let the guard check, retry once with the reasons, then keep what verified.
 
-    Returns (claims or None, status, blocked answers, error).
+    Returns (claims or None, status, blocked answers, error). `counted`: this turn already used a coach turn.
     """
     blocked = []
     if os.environ.get("COACH") == "off":  # play without any model calls
         return None, "template", blocked, "The coach is switched off (COACH=off)."
-    over = caps.take(visitor)
+    over = None if counted else caps.take(visitor)
     if over:  # this visitor, or everybody together, has used today's coach turns
         tracing.note("visitor cap reached", warning=True, reason=over)
         return None, "template", blocked, over
@@ -579,6 +582,23 @@ async def _guarded(route: Route, make_model, prompt: str, ctx: CoachContext, vis
         except Exception as e:
             return None, "template", blocked, f"{type(e).__name__}: {str(e).splitlines()[0][:300]}"
     return None, "template", blocked, None
+
+
+async def _guarded_in_time(route: Route, make_model, prompt: str, ctx: CoachContext, visitor: str | None):
+    """Like _guarded, but a close spot gets SLOW_SECONDS on the stronger model. Past that (Vertex has slow
+    spells) the run is cancelled and the fast model answers instead, checked by the guard just the same.
+
+    Returns _guarded's four values and whether the fast model stood in (a "quick answer").
+    """
+    if route.models[0] != MODEL:
+        return *await _guarded(route, make_model, prompt, ctx, visitor), False
+    try:
+        return *await asyncio.wait_for(_guarded(route, make_model, prompt, ctx, visitor), SLOW_SECONDS), False
+    except TimeoutError:
+        tracing.note("slow model: quick answer", warning=True, after_seconds=SLOW_SECONDS)
+        ctx.ledger = Ledger(ctx.spot.con)  # start clean: nothing from the cancelled run can be cited
+        quick = Route(route.kind, route.gap_bb, (FAST_MODEL, FAST_MODEL), None)
+        return *await _guarded(quick, make_model, prompt, ctx, visitor, counted=True), True
 
 
 def _finish(result: Coaching) -> Coaching:
@@ -621,9 +641,9 @@ async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Mod
     ctx = CoachContext(spot, mode, Ledger(spot.con), ticket=ticket)
     prompt = "Give your hint for this spot." if mode == "hint" else "Review the move the player just made."
     with tracing.turn(mode, session_id, spot.info.hand, route.models[0].split("/")[-1], route.effort, prompt) as trace:
-        claims, status, blocked, error = await _guarded(route, make_model, prompt, ctx, visitor)
+        claims, status, blocked, error, quick = await _guarded_in_time(route, make_model, prompt, ctx, visitor)
         best = spot.best
-        info = _info(ctx, route, status, started, hand=spot.info.hand, street=STREETS[spot.info.street])
+        info = _info(ctx, route, status, started, hand=spot.info.hand, street=STREETS[spot.info.street], quick=quick)
         return _traced(trace, _finish(Coaching(
             best["move"], best["raise_to_bb"], headline(spot, mode), template_claims(spot) if claims is None else claims,
             status, ctx.ledger.queries, blocked, error, info, memory_note(spot, mode))))

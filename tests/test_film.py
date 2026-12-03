@@ -136,3 +136,32 @@ def test_nothing_is_posted_when_the_guard_blocks_or_the_coach_is_off(monkeypatch
         sid = client.post("/api/table", json={"bots": ["station"], "mode": "review"}).json()["session_id"]
         play(client, sid, server.FILM_EVERY)
         assert server._sessions[sid].filming is None
+
+
+def test_a_study_shows_while_it_runs_and_a_failed_one_is_tried_once_more(monkeypatch):
+    calls, release = [], asyncio.Event()
+
+    async def film_study(con, first, last, players, **kw):
+        calls.append((first, last))
+        if len(calls) == 1:
+            await release.wait()
+            raise RuntimeError("Vertex went away")  # the first try fails after a wait
+        raise RuntimeError("still down")         # and so does the retry: no third try
+
+    monkeypatch.setattr(coach, "film_study", film_study)
+    monkeypatch.setattr(coach, "advise", lambda *a, **k: asyncio.sleep(3600))
+    with TestClient(server.app) as client:
+        sid = client.post("/api/table", json={"bots": ["station", "tight"], "mode": "review"}).json()["session_id"]
+        play(client, sid, server.FILM_EVERY)
+        s = server._sessions[sid]
+        wait(lambda: s.film_hands is not None)
+        assert client.get(f"/api/table/{sid}").json()["filming"] == [1, server.FILM_EVERY]  # the page can say it's coming
+        client.portal.call(release.set)
+        wait(lambda: s.filming.done())
+        assert client.get(f"/api/table/{sid}").json()["filming"] is None and s.filmed == 0
+        play(client, sid, 1)                                  # the next hand's end tries the stretch again
+        wait(lambda: len(calls) == 2 and s.filming.done())
+        assert calls == [(1, 12), (1, 13)] and s.filmed == 13
+        play(client, sid, server.FILM_EVERY)
+        wait(lambda: s.filming.done())
+        assert len(calls) == 3 and calls[-1] == (14, 25)      # the next stretch still runs; no endless retries of the old one

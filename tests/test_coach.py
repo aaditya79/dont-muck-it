@@ -68,7 +68,7 @@ def test_a_sourced_answer_passes(table):
     assert "hole_cards(" not in system                  # the blocked table isn't in the schema the coach is given
     route = coach.pick_route(s)
     assert result.record() == {
-        "hand": 1, "street": "preflop", "mode": "hint", "route": route.kind, "gap_bb": route.gap_bb,
+        "hand": 1, "street": "preflop", "mode": "hint", "route": route.kind, "gap_bb": route.gap_bb, "quick": False,
         "model": route.models[0], "effort": route.effort, "seconds": result.info["seconds"],
         "model_requests": 3, "input_tokens": 0, "output_tokens": 0, "provider_errors": 0, "rate_limited": 0,
         "request_seconds": result.info["request_seconds"], "queue_seconds": 0, "backoff_seconds": 0,
@@ -349,3 +349,41 @@ def test_a_run_cancelled_as_it_is_handed_a_slot_passes_the_slot_on():
         await asyncio.wait_for(tb, 1)
         return slots.free
     assert asyncio.run(go()) == 0
+
+
+class SlowModel(ScriptedModel):
+    """The stronger model on a slow day: every request takes longer than the wait allows."""
+
+    async def get_response(self, *args, **kwargs):
+        await asyncio.sleep(5)
+        return await super().get_response(*args, **kwargs)
+
+
+def test_a_slow_close_spot_is_answered_quickly_by_the_fast_model(monkeypatch):
+    monkeypatch.setattr(coach, "SLOW_SECONDS", 0.3)
+    s = close_spot()
+    slow, fast = SlowModel([READ_ACTIONS, READ_SPOT, answer(s)]), ScriptedModel([READ_ACTIONS, READ_SPOT, answer(s)])
+    models = {coach.MODEL: slow, coach.FAST_MODEL: fast}
+    result = asyncio.run(coach.advise(s, "hint", models.__getitem__))
+    assert result.status == "passed" and result.info["quick"] is True
+    assert (result.info["model"], result.info["effort"]) == (coach.FAST_MODEL, None)
+    assert slow.calls == [] and len(fast.calls) == 3                  # cancelled inside its first request
+    assert [q.sql for q in result.queries] == [READ_ACTIONS, READ_SPOT]  # only the quick run's rows can be cited
+    assert result.record()["quick"] is True
+
+
+def test_the_quick_answer_is_still_checked_by_the_guard(monkeypatch):
+    monkeypatch.setattr(coach, "SLOW_SECONDS", 0.3)
+    s = close_spot()
+    made_up = answer(s, {"text": "Betting gains 999 BB.", "value": 999, "table": "spot", "column": "ev_bb", "row_id": "q1.r1"})
+    models = {coach.MODEL: SlowModel([READ_SPOT]), coach.FAST_MODEL: ScriptedModel([READ_SPOT, made_up, READ_SPOT, made_up])}
+    result = asyncio.run(coach.advise(s, "review", models.__getitem__))
+    assert result.info["quick"] is True and result.status == "template" and len(result.blocked) == 2
+    assert all("999" not in c.text for c in result.claims)
+
+
+def test_a_clear_spot_and_a_quick_close_spot_never_wait_on_the_clock(monkeypatch):
+    monkeypatch.setattr(coach, "SLOW_SECONDS", 0.3)
+    s = clear_spot()  # already on the fast model: no clock, nothing to fall back to
+    result, _ = run(s, [READ_ACTIONS, READ_SPOT, answer(s)])
+    assert result.status == "passed" and result.info["quick"] is False

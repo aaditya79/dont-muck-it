@@ -196,3 +196,13 @@ def hand_label(hole: list[str], board: list[str]) -> str:
             draws.append("inside straight draw")
         label += "".join(f" · {d}" for d in draws)
     return label
+
+
+def best_five(hole: list[str], board: list[str]) -> list[str]:
+    """The five cards that make the hand, from hole cards and a full board (for the showdown highlight)."""
+    cards = list(hole) + list(board)
+    if len(cards) <= 5:
+        return cards
+    def strength(five: tuple[str, ...]) -> int:  # treys: lower is stronger
+        return _EVAL.evaluate([Card.new(c) for c in five[:3]], [Card.new(c) for c in five[3:]])
+    return list(min(combinations(cards, 5), key=strength))

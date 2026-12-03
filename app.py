@@ -41,7 +41,7 @@ import leaks
 import scout
 import storage
 import tracing
-from poker import bots, spot
+from poker import bots, spot, strength
 from poker.engine import BOT_NAMES, HUMAN, Table
 
 ROOT = Path(__file__).parent
@@ -88,6 +88,8 @@ class Session:
     scouting: asyncio.Task | None = None                          # a Scout run in progress
     filmed: int = 0                                               # last hand a film study has covered
     filming: asyncio.Task | None = None                           # a film study in progress
+    film_hands: tuple | None = None                               # the hands it covers, while it runs
+    film_retried: bool = False                                    # a failed study gets one more try
     inbox: int = 0                                                # notes in this player's inbox
     challenge: str | None = None                                  # the challenge this table belongs to
     nickname: str = ""                                            # shown on the challenge's results
@@ -222,12 +224,23 @@ def _save(s: Session) -> None:
         task.add_done_callback(s.saves.discard)
 
 
+def _view(table: Table) -> dict:
+    """The table as the player sees it. At a showdown each shown hand also gets its name and its best five cards."""
+    view = table.view()
+    if view["result"] and view["result"].get("showdown") and len(view["board"]) == 5:
+        for seat in view["seats"]:
+            if seat["cards"] and not seat["folded"]:
+                seat["made"] = {"label": strength.hand_label(seat["cards"], view["board"]),
+                                "five": strength.best_five(seat["cards"], view["board"])}
+    return view
+
+
 def _play_bots(table: Table) -> list[dict]:
     """Bot moves one at a time, with the table as the player saw it after each."""
     steps = []
     while table.actor is not None and table.actor != HUMAN:
         event = table.bot_move()
-        steps.append({"event": event, "view": table.view()})
+        steps.append({"event": event, "view": _view(table)})
     return steps
 
 
@@ -335,7 +348,10 @@ def _maybe_film(s: Session) -> None:
         return
     con = spot.session_database(s.table, s.decisions, s.memory, _scouting(s))  # a copy as of now: play goes on
 
+    retry = s.film_retried
+
     async def run() -> None:
+        s.film_hands = (first, last)
         try:
             result = await coach.film_study(con, first, last, _players(s), session_id=s.sid, visitor=s.player)
             s.turns.append(result.record())
@@ -348,6 +364,14 @@ def _maybe_film(s: Session) -> None:
             s.inbox += 1
         except Exception:
             log.exception("Film study failed for session %s", s.sid)
+            if retry:  # tried twice: give up on this stretch, and let the next one have its own retry
+                s.film_retried = False
+            else:      # try this stretch once more at the next hand's end
+                s.film_retried, s.filmed = True, first - 1
+            return
+        finally:
+            s.film_hands = None
+        s.film_retried = False
 
     s.filming = asyncio.create_task(run())
 
@@ -430,14 +454,15 @@ def _state(sid: str, s: Session, **extra) -> dict:
     if s.challenge:
         extra = {"challenge": {"id": s.challenge, "hands": CHALLENGE_HANDS, "played": sum(1 for h in s.table.history if h.result),
                                "session": sid[:8]}, **extra}
-    return {"session_id": sid, "player_id": s.player, "mode": s.mode, "view": s.table.view(),
+    return {"session_id": sid, "player_id": s.player, "mode": s.mode, "view": _view(s.table),
             "reads": [{"seat": seat, "style": bots.STYLES[r["style"]].label, "reason": r["reason"]}
                       for seat, r in sorted(s.reads.items())],
             # `n` numbers the player's decisions; the coach's hint and review of a move carry its number
             "n": len(s.decisions), "best": _best(s),
             "coach_pending": [kind for kind, n in (("hint", len(s.decisions)), ("review", len(s.decisions) - 1))
                               if f"{kind}:{n}" in s.tasks and (kind == "review" or s.table.actor == HUMAN)],
-            "inbox": s.inbox, "new_badges": _new_badges(s), **extra}
+            "inbox": s.inbox, "new_badges": _new_badges(s),
+            "filming": list(s.film_hands) if s.film_hands else None, **extra}
 
 
 def _new_badges(s: Session) -> list[dict]:
@@ -475,7 +500,7 @@ def _coach_json(kind: str, c: coach.Coaching) -> dict:
         "queries": [{"id": q.id, "sql": q.sql, "rows": len(q.rows), "refused": q.refused, "error": q.error}
                     for q in c.queries],
         "blocked": [[{"reason": p.reason, "detail": p.detail} for p in answer] for answer in c.blocked],
-        "model": c.info["model"], "effort": c.info["effort"], "route": c.info["route"],
+        "model": c.info["model"], "effort": c.info["effort"], "route": c.info["route"], "quick": c.info.get("quick", False),
         "seconds": c.info["seconds"],
         "notice": c.error if c.error in caps.REASONS else None,  # today's coach limit was reached
     }
@@ -551,7 +576,7 @@ async def deal(sid: str):
             s.table.start_hand()
         except RuntimeError as e:
             raise HTTPException(409, str(e))
-        start = s.table.view()
+        start = _view(s.table)
         s.log.append({"hand": start["hand"], "position": start["seats"][HUMAN]["position"],
                       "cards": start["seats"][HUMAN]["cards"], "steps": [], "button": start["button"], "start": _chips(start),
                       "seats": [{"name": x["name"], "style": x["style"], "position": x["position"]} for x in start["seats"]]})
@@ -579,7 +604,7 @@ async def act(sid: str, move: Move):
         _drop_earlier(s, n)
         if s.mode == "review":
             _start_coach(s, "review", solved, n)
-        steps = [{"event": event, "view": s.table.view()}, *_play_bots(s.table)]
+        steps = [{"event": event, "view": _view(s.table)}, *_play_bots(s.table)]
         if s.log:  # (a session restored from before the log was kept has none)
             _log_steps(s, steps, n)
             s.log[-1]["steps"][-len(steps)].update(graded=asdict(graded), moves=_moves(solved))
