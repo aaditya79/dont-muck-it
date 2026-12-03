@@ -1434,6 +1434,7 @@ function claimsBlock(c) {
 // A whole answer on its own: a question's answer, a film study, or an explanation in the hand log.
 function coachCard(c) {
   const box = document.createDocumentFragment();
+  if (c.status === "skipped") { box.append(el("p", "coach-msg quiet", c.headline)); return box; }  // dropped: the player moved on first
   box.append(el("p", "coach-head" + (c.kind === "ask" ? " plain" : ""), c.headline));
   if (c.note) box.append(memoryBanner(c.note));
   box.append(claimsBlock(c));

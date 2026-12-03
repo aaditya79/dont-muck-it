@@ -70,6 +70,7 @@ class Session:
     solved: spot.Spot | None = None              # the decision in front of the player, solved
     decisions: list[spot.Decision] = field(default_factory=list)  # every move the player made, graded
     tasks: dict[str, asyncio.Task] = field(default_factory=dict)  # coach runs, by 'hint:3' or 'review:3'
+    tickets: dict[str, coach.Ticket] = field(default_factory=dict)  # their places in the queue for a model slot
     explained: dict[str, dict] = field(default_factory=dict)      # what each finished run said, same keys
     log: list[dict] = field(default_factory=list)                 # the hand log: one entry per hand
     turns: list[dict] = field(default_factory=list)               # one record per finished coach run
@@ -207,11 +208,18 @@ def _start_coach(s: Session, kind: str, sp: spot.Spot, n: int) -> None:
     that move, and the hand log shows it there.
     """
     key = f"{kind}:{n}"
-    task = asyncio.create_task(coach.advise(sp, kind, session_id=s.sid, visitor=s.player))
+    ticket = coach.Ticket(coach.PRIORITY[kind])
+    task = asyncio.create_task(coach.advise(sp, kind, session_id=s.sid, visitor=s.player, ticket=ticket))
 
     def keep(done: asyncio.Task) -> None:
         s.tasks.pop(key, None)
+        s.tickets.pop(key, None)
         if done.cancelled():
+            return
+        if isinstance(done.exception(), coach.CoachDropped):  # the player moved on before a model was free
+            s.explained[key] = _moved_on(kind)
+            if s.table.hand and s.table.hand.result:
+                _save(s)
             return
         if done.exception():
             logging.getLogger("coach").error("coach run %s failed: %r", key, done.exception())
@@ -223,6 +231,23 @@ def _start_coach(s: Session, kind: str, sp: spot.Spot, n: int) -> None:
 
     task.add_done_callback(keep)
     s.tasks[key] = task
+    s.tickets[key] = ticket
+
+
+def _drop_earlier(s: Session, n: int) -> None:
+    """The player just made decision `n`: runs for the moves before it give up their place in the queue
+    for a model slot. One that is already running, or that finds a slot free, still finishes."""
+    for key, ticket in list(s.tickets.items()):
+        kind, m = key.split(":")
+        if int(m) < n or key == f"hint:{n}":
+            coach.drop_ticket(ticket)
+
+
+def _moved_on(kind: str) -> dict:
+    """What the hand log shows for a run that was dropped before it started."""
+    return {"kind": kind, "hand": None, "street": None, "status": "skipped", "move": None, "raise_to_bb": None,
+            "headline": f"No {kind}: you moved on.", "note": None, "claims": [], "queries": [], "blocked": [],
+            "model": None, "effort": None, "route": None, "seconds": 0, "notice": None}
 
 
 def _stop_coach(s: Session, kind: str, n: int) -> None:
@@ -507,6 +532,7 @@ async def act(sid: str, move: Move):
         graded = solved.grade(move.action, move.amount)  # code grades every move, in either mode
         n = len(s.decisions)
         s.decisions.append(graded)
+        _drop_earlier(s, n)
         if s.mode == "review":
             _start_coach(s, "review", solved, n)
         steps = [{"event": event, "view": s.table.view()}, *_play_bots(s.table)]

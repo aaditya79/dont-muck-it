@@ -27,6 +27,8 @@ the guard blocked and why, so the evals can count it.
 """
 
 import asyncio
+import heapq
+import itertools
 import json
 import logging
 import os
@@ -62,11 +64,11 @@ CLOSE_BB = 1.0                 # top two moves closer than this: a close spot
 CLOSE_EFFORT = os.environ.get("CLOSE_EFFORT", "low")
 MAX_TURNS = flow_guard.MAX_QUERIES + 4  # room for every allowed query, the limit notice, and the answer
 BACKOFF_SECONDS = (1, 4)       # waits before retrying the first model, then the other model gets one try
-_slots = asyncio.Semaphore(3)  # Vertex returns 429 under parallel load
 ASSUMPTION = "against these bots, assuming no more betting (all in only if it wins by 3 BB or more)"  # what "best move" means here
 # How the coach is asked to write. Wording only: no rule about numbers or moves.
 VOICE = '''- Talk to the player as "you" ("you win 40% of the time", "your hand"). Never "we", "our" or "us".
-- Don't write table, column or row names in a sentence ("actions.ev_bb", "row q2.r1"): the citation fields carry them.'''
+- Don't write table, column or row names in a sentence ("actions.ev_bb", "row q2.r1"): the citation fields carry them.
+- To compare with the best move, call it "the best move". Never "optimal", "optimally" or "the optimal play".'''
 
 _CITED_IN_TEXT = re.compile(
     r"\s*\((?=[^)]*(?:\b[a-z_]+\.[a-z_]+\b|\bq\d+\.r\d+\b|\brow \d))[^)]*\)"                      # (actions.ev_bb, q1.r1)
@@ -134,6 +136,7 @@ class CoachContext:
     players: str = ""  # who is at the table, for questions that name an opponent
     tokens: Counter = field(default_factory=Counter)  # requests, input, output: summed over the turn
     model: str | None = None                          # the model that gave the last answer
+    ticket: "Ticket | None" = None                    # its place in the queue for a model slot
 
 
 @dataclass
@@ -306,6 +309,8 @@ How to answer:
 - Use the run_sql tool. One SELECT per call. One query is usually enough: put every number you want to
   state into a single SELECT of aggregates, each with its own AS name. Don't read the rows first, don't
   repeat a query, and never run more than {flow_guard.MAX_QUERIES}.
+- Once a query returns the numbers the question needs, answer with them. Don't re-query the same count or
+  total in another form. 0 is an answer too ("0 of 2 decisions").
 - Answer with 0 to 4 claims. A claim is one short sentence that states exactly one cell, plus where the
   cell is: value (the number, copied exactly), table, column, and row_id (like "q1.r1").
 - A cell is a column selected under its own name, or a plain aggregate of one column: count(*), count(x),
@@ -362,11 +367,83 @@ class _CountTokens(RunHooks):
         tokens["request_seconds"] = round(tokens["request_seconds"] + time.perf_counter() - self.asked, 2)
 
 
+# ---- model slots ---------------------------------------------------------------------
+# Vertex returns 429s under parallel load, so at most 3 coach requests run at once, across all tables.
+# When all 3 are busy, the next free slot goes to the move in front of a player first, then questions,
+# then film studies. A run about a move the player has already left behind gives up its place.
+
+PRIORITY = {"hint": 0, "review": 0, "ask": 1, "film": 2, "scout": 2}
+
+
+class CoachDropped(Exception):
+    """A run for an earlier move that was still waiting for a model slot when the player acted again."""
+
+
+@dataclass(eq=False)
+class Ticket:
+    priority: int = 0
+    stale: bool = False                    # the player has moved on: don't wait for a slot
+    waiter: asyncio.Future | None = None   # set while queued
+
+
+class Slots:
+    def __init__(self, size: int):
+        self.free, self.queue, self.order = size, [], itertools.count()
+
+    async def acquire(self, ticket: Ticket) -> None:
+        if self.free:  # a free slot: take it, even for a stale run (it costs no one a wait)
+            self.free -= 1
+            return
+        if ticket.stale:
+            raise CoachDropped()
+        ticket.waiter = asyncio.get_running_loop().create_future()
+        heapq.heappush(self.queue, (ticket.priority, next(self.order), ticket))
+        try:
+            await ticket.waiter
+        except asyncio.CancelledError:
+            if ticket.waiter.done() and not ticket.waiter.cancelled() and ticket.waiter.exception() is None:
+                self.release()  # the slot was handed over just as the run was cancelled: pass it on
+            raise
+        finally:
+            ticket.waiter = None
+
+    def release(self) -> None:
+        while self.queue:
+            *_, ticket = heapq.heappop(self.queue)
+            if ticket.waiter and not ticket.waiter.done():  # skip runs that were dropped or cancelled
+                ticket.waiter.set_result(None)
+                return
+        self.free += 1
+
+    def drop(self, ticket: Ticket) -> None:
+        """The player moved on: a run still waiting for a slot ends now; one already running finishes."""
+        ticket.stale = True
+        if ticket.waiter and not ticket.waiter.done():
+            ticket.waiter.set_exception(CoachDropped())
+
+
+_slots = Slots(3)
+
+
+def drop_ticket(ticket: Ticket) -> None:
+    _slots.drop(ticket)
+
+
+@asynccontextmanager
+async def slot(ticket: Ticket):
+    """Hold one model slot, waiting for it in priority order."""
+    await _slots.acquire(ticket)
+    try:
+        yield
+    finally:
+        _slots.release()
+
+
 @asynccontextmanager
 async def model_slot(ctx: CoachContext):
-    """Wait for one of the 3 model slots, and record how long the wait was."""
+    """A model slot for a coach run, recording how long the wait was."""
     asked = time.perf_counter()
-    async with _slots:
+    async with slot(ctx.ticket or Ticket(PRIORITY.get(ctx.mode, 0))):
         ctx.tokens["queue_seconds"] = round(ctx.tokens["queue_seconds"] + time.perf_counter() - asked, 2)
         yield
 
@@ -461,7 +538,7 @@ async def _run_agent(route: Route, make_model: Callable[[str], Model], prompt: s
                 result = await Runner.run(build_agent(make_model(name), effort, ctx.mode), prompt, context=ctx,
                                           max_turns=MAX_TURNS, hooks=_CountTokens())
             return result.final_output
-        except OutputGuardrailTripwireTriggered:
+        except (OutputGuardrailTripwireTriggered, CoachDropped):
             raise
         except Exception as e:  # anything the provider or the SDK throws: try the next option
             last_error = e
@@ -495,6 +572,8 @@ async def _guarded(route: Route, make_model, prompt: str, ctx: CoachContext, vis
             elif verdict.move_ok and verdict.verified:  # second try: keep what did verify
                 claims = e.guardrail_result.agent_output.claims
                 return [claims[i] for i in verdict.verified], "trimmed", blocked, None
+        except CoachDropped:
+            raise
         except Exception as e:
             return None, "template", blocked, f"{type(e).__name__}: {str(e).splitlines()[0][:300]}"
     return None, "template", blocked, None
@@ -510,7 +589,8 @@ def _finish(result: Coaching) -> Coaching:
 
 
 def _info(ctx: CoachContext, route: Route, status: str, started: float, **where) -> dict:
-    answered = status not in ("template", "gated")
+    # a template after two blocked drafts still came from a model: record which one (none only if no request went out)
+    answered = status not in ("template", "gated") or ctx.tokens.get("model_requests", 0) > 0
     return {**where, "mode": ctx.mode, "route": route.kind, "gap_bb": route.gap_bb,
             "model": ctx.model if answered else None,
             "effort": route.effort if answered and ctx.model == route.models[0] else None,
@@ -529,13 +609,14 @@ def _traced(trace: tracing.Turn, result: Coaching) -> Coaching:
 
 
 async def advise(spot: Spot, mode: str = "hint", make_model: Callable[[str], Model] | None = None,
-                 session_id: str | None = None, visitor: str | None = None) -> Coaching:
+                 session_id: str | None = None, visitor: str | None = None, ticket: Ticket | None = None) -> Coaching:
     """Coach one spot. For 'review', call spot.choose() or spot.grade() first.
 
-    `make_model` turns a model name into a model; tests pass one that returns stubs.
+    `make_model` turns a model name into a model; tests pass one that returns stubs. With a `ticket`,
+    the caller can drop the run while it waits for a model slot (it then raises CoachDropped).
     """
     started, route = time.perf_counter(), pick_route(spot)
-    ctx = CoachContext(spot, mode, Ledger(spot.con))
+    ctx = CoachContext(spot, mode, Ledger(spot.con), ticket=ticket)
     prompt = "Give your hint for this spot." if mode == "hint" else "Review the move the player just made."
     with tracing.turn(mode, session_id, spot.info.hand, route.models[0].split("/")[-1], route.effort, prompt) as trace:
         claims, status, blocked, error = await _guarded(route, make_model, prompt, ctx, visitor)

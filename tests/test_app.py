@@ -40,7 +40,7 @@ def slow_coach(monkeypatch):
     """A coach that waits until told to answer, and records every run that was started."""
     runs = []
 
-    async def advise(sp: Spot, mode: str = "hint", make_model=None, session_id=None, visitor=None):
+    async def advise(sp: Spot, mode: str = "hint", make_model=None, session_id=None, visitor=None, ticket=None):
         run = {"mode": mode, "hand": sp.info.hand, "street": sp.info.street, "state": "running"}
         runs.append(run)
         try:
@@ -194,3 +194,27 @@ def test_a_challenge_gives_everyone_the_same_deals_and_ranks_by_decisions(client
     server._sessions.clear()  # a restart: the session comes back as a finished challenge
     back = client.get(f"/api/table/{fish}").json()
     assert back["challenge"] == {"id": cid, "hands": 20, "played": 20, "session": fish[:8]} and back["mode"] == "review"
+
+
+def test_a_review_still_waiting_for_a_model_when_the_player_acts_again_is_dropped(client, monkeypatch):
+    """With every model slot busy, the review of an earlier move gives up its place; the log says why."""
+    async def busy_coach(sp, mode="hint", make_model=None, session_id=None, visitor=None, ticket=None):
+        await coach._slots.acquire(ticket)  # never gets a slot: all are taken below
+        raise AssertionError("should not get a slot")
+    monkeypatch.setattr(coach, "advise", busy_coach)
+    monkeypatch.setattr(coach, "_slots", coach.Slots(0))
+    sid = client.post("/api/table", json={"bots": ["station"], "mode": "review"}).json()["session_id"]
+    data = client.post(f"/api/table/{sid}/deal", json={}).json()
+    moves = 0
+    for _ in range(60):
+        if data["view"]["legal"]:
+            n = data["n"]
+            data = client.post(f"/api/table/{sid}/act", json={"action": "check" if data["view"]["legal"]["can_check"] else "call"}).json()
+            moves += 1
+            if moves == 2:
+                break
+        else:
+            data = client.post(f"/api/table/{sid}/deal", json={}).json()
+    assert moves == 2
+    first = client.get(f"/api/table/{sid}/coach/review?n={n - 1}").json()
+    assert first["status"] == "skipped" and first["headline"] == "No review: you moved on." and first["claims"] == []

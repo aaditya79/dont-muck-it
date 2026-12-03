@@ -116,7 +116,8 @@ def test_a_wrong_move_twice_falls_back_to_the_template(table):
     assert spot.describe(s.best) in result.headline and "assuming no more betting" in result.headline
     assert [c.row_id for c in result.claims] == ["code", "code"]
     record = result.record()
-    assert record["template"] and record["wrong_moves_caught"] == 2 and record["model"] is None
+    assert record["template"] and record["wrong_moves_caught"] == 2
+    assert record["model"] == coach.pick_route(s).models[0] and record["model_requests"] > 0  # blocked twice, but a model did answer
 
 
 def test_the_coach_never_sees_bot_cards(table):
@@ -264,3 +265,87 @@ def test_the_coach_is_told_to_say_you_and_we_is_flagged(table):
     assert coach.says_we("Our hand beats 91.1% of all possible hands.") and coach.says_we("If we raise, he folds 49.9% of the time.")
     assert not coach.says_we("You win 46.6% of the time.") and not coach.says_we("The house wins; use your stack.")
     assert not any(coach.says_we(c.text) for c in coach.template_claims(s))
+
+
+def test_the_prompts_name_the_best_move_and_a_question_answers_once_it_has_the_number(table):
+    s = spot.build(table, samples=200)
+    ctx = coach.CoachContext(s, "hint", coach.Ledger(s.con))
+    ask = coach.CoachContext(None, "ask", coach.Ledger(s.con))
+    wrap = lambda c: type("Wrapper", (), {"context": c})()  # what the SDK passes: an object with .context
+    for text in (coach.instructions(wrap(ctx), None), coach.ask_instructions(ask)):
+        assert 'call it "the best move". Never "optimal"' in text
+    assert "Once a query returns the numbers the question needs, answer with them." in coach.ask_instructions(ask)
+    assert '0 is an answer too' in coach.ask_instructions(ask)
+
+
+# ---- model slots --------------------------------------------------------------------------
+
+def _slot_order(*tickets, size=1):
+    """Fill the slots, queue `tickets` in order, free one slot at a time; return the order they got in."""
+    async def go():
+        slots, got = coach.Slots(size), []
+        for _ in range(size):
+            await slots.acquire(coach.Ticket())
+
+        async def wait(name, t):
+            try:
+                await slots.acquire(t)
+                got.append(name)
+            except coach.CoachDropped:
+                got.append(f"{name} dropped")
+        tasks = [asyncio.create_task(wait(name, t)) for name, t in tickets]
+        await asyncio.sleep(0)
+        return slots, got, tasks
+    return go
+
+
+def test_a_free_slot_goes_to_the_current_move_then_questions_then_film_studies():
+    async def go():
+        slots, got, tasks = await _slot_order(("film", coach.Ticket(2)), ("question", coach.Ticket(1)),
+                                              ("review", coach.Ticket(0)), ("hint", coach.Ticket(0)))()
+        for _ in tasks:
+            slots.release(); await asyncio.sleep(0)
+        await asyncio.gather(*tasks)
+        return got
+    assert asyncio.run(go()) == ["review", "hint", "question", "film"]  # equal priority: first come, first served
+
+
+def test_a_queued_run_for_an_earlier_move_is_dropped_but_a_running_one_finishes():
+    async def go():
+        old, new = coach.Ticket(0), coach.Ticket(0)
+        slots, got, tasks = await _slot_order(("old review", old), ("new review", new))()
+        coach.Slots.drop(slots, old); await asyncio.sleep(0)
+        slots.release(); await asyncio.gather(*tasks)
+        running = coach.Ticket(0); slots2 = coach.Slots(1)
+        await slots2.acquire(running); slots2.drop(running)  # already holding a slot: nothing happens to it
+        return got, slots.free, slots2.free
+    got, free, free2 = asyncio.run(go())
+    assert got == ["old review dropped", "new review"] and free == 0 and free2 == 0
+
+
+def test_a_stale_run_still_takes_a_slot_nobody_is_waiting_for():
+    async def go():
+        slots, t = coach.Slots(1), coach.Ticket(0)
+        t.stale = True
+        await slots.acquire(t)  # free: no reason to skip it
+        late = coach.Ticket(0); late.stale = True
+        try:
+            await slots.acquire(late)
+        except coach.CoachDropped:
+            return "dropped", slots.free
+    assert asyncio.run(go()) == ("dropped", 0)
+
+
+def test_a_run_cancelled_as_it_is_handed_a_slot_passes_the_slot_on():
+    async def go():
+        slots = coach.Slots(1)
+        await slots.acquire(coach.Ticket())
+        a, b = coach.Ticket(0), coach.Ticket(0)
+        ta, tb = asyncio.create_task(slots.acquire(a)), asyncio.create_task(slots.acquire(b))
+        await asyncio.sleep(0)
+        slots.release()  # a is handed the slot...
+        ta.cancel()      # ...and cancelled before it runs: b must get it
+        await asyncio.gather(ta, return_exceptions=True)
+        await asyncio.wait_for(tb, 1)
+        return slots.free
+    assert asyncio.run(go()) == 0

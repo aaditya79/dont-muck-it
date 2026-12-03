@@ -121,7 +121,7 @@ async def scout_one(row: dict, make_model: Callable[[str], Model], n_bots: int) 
         for name in (coach.FAST_MODEL, coach.MODEL):  # the fast model first, the other one if it fails
             try:
                 agent = Agent(name="Scout", model=make_model(name), instructions=instructions(n_bots), output_type=Read)
-                async with coach._slots:
+                async with coach.slot(coach.Ticket(coach.PRIORITY["scout"])):  # behind the moves in front of players
                     out: Read = (await Runner.run(agent, prompt, max_turns=2)).final_output
             except Exception:
                 continue

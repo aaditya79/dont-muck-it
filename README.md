@@ -199,8 +199,10 @@ The models need Google Cloud credentials with Vertex AI access (`gcloud auth app
 - A call with a weak hand that will be hard to play later can still be rated a good move.
 - The bots are simple rules with deliberate leaks. That is what the coach teaches you to spot.
 - Close decisions take about 26 s to explain. The best move itself is always shown at once.
-- The guard still blocks some true sentences: comparing a call with "folding gains 0 BB", and a
-  number quoted from a row other than the cited one. Its rules were frozen on Dec 2.
+- The guard still blocks some true sentences: comparing a call with "folding gains 0 BB", a
+  number quoted from a row other than the cited one, and hand numbers in a film study ("across
+  hands 1 to 12, your mistakes cost 12.08 BB" is blocked because 1 is not in the cited row). Its
+  rules were frozen on Dec 2.
 - A session is saved when a hand ends, so a table can be restored only after its first finished hand.
   Sessions saved before December 2, 2026 come back without their hand log.
 - One server instance keeps live tables in memory; the daily caps on coach turns reset when it restarts.
