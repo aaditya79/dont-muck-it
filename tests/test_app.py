@@ -234,3 +234,27 @@ def test_a_page_waiting_on_a_review_that_gets_dropped_hears_moved_on_not_an_erro
 
     got = asyncio.run(wait_then_drop())
     assert got["status"] == "skipped" and got["headline"] == "No review: you moved on."
+
+
+def test_a_coach_that_never_answers_never_holds_up_the_game(monkeypatch):
+    # 5 bots, Hint mode, and a coach that hangs past the wait limit on every turn: each coach request
+    # gives up (504), but the player still acts at once and the bots keep playing, hand after hand.
+    monkeypatch.setattr(coach, "advise", lambda *a, **k: asyncio.sleep(3600))
+    monkeypatch.setattr(server, "COACH_WAIT_SECONDS", 0.2)
+    with TestClient(server.app) as client:
+        sid = client.post("/api/table", json={"bots": ["tight", "loose", "station", "bluffer", "balanced"], "mode": "hint"}).json()["session_id"]
+        hands, bot_moves, gave_up = 0, 0, 0
+        for _ in range(4):
+            data = client.post(f"/api/table/{sid}/deal", json={}).json()
+            bot_moves += sum(st["event"]["seat"] not in (None, 0) for st in data["steps"])
+            while data["view"]["legal"]:
+                assert data["best"]  # the best move comes from code, not from the coach
+                gave_up += client.get(f"/api/table/{sid}/coach/hint?n={data['n']}").status_code == 504
+                started = time.perf_counter()
+                res = client.post(f"/api/table/{sid}/act", json={"action": "call"})
+                assert res.status_code == 200 and time.perf_counter() - started < 10
+                data = res.json()
+                bot_moves += sum(st["event"]["seat"] not in (None, 0) for st in data["steps"])
+            assert data["view"]["result"]
+            hands += 1
+        assert hands == 4 and bot_moves > 0 and gave_up > 0

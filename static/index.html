@@ -543,7 +543,7 @@ dialog.sheet.narrow { width: min(560px, calc(100vw - 24px)); }
 @media (prefers-reduced-motion: no-preference) { .act.suggested { animation: glow 2.4s ease-in-out infinite; } }
 @keyframes glow { 50% { box-shadow: 0 0 0 2px var(--brass), 0 0 26px 8px rgba(217,169,63,.35); } }
 @media (max-width: 900px) {
-  .table-wrap[data-seats="2"], .table-wrap[data-seats="3"] { aspect-ratio: 1 / 1; }
+  .table-wrap[data-seats="2"] { aspect-ratio: 1 / 1; }
   .board .card { width: 42px; height: 60px; } .board .card .s { font-size: 16px; margin-top: 0; }
   .seat.hero .cards .card { width: 48px; height: 68px; } .seat.hero .cards .card .r { font-size: 22px; } .seat.hero .cards .card .s { font-size: 17px; margin-top: 0; }
   .table-wrap[data-seats="5"] .board .card, .table-wrap[data-seats="6"] .board .card { width: 34px; height: 48px; }  /* side seats need the room */
@@ -674,6 +674,26 @@ p.quick { margin: 0 0 var(--s2); font-size: 12px; color: var(--muted); }
 @keyframes hero { 0% { opacity: 0; translate: -120px -30px; } 10%, 80% { opacity: 1; translate: 0 0; } 92%, 100% { opacity: 0; translate: 0 8px; } }
 
 @media (max-width: 600px) { .hero-deal { width: 170px; top: -4px; transform: scale(.75); transform-origin: top right; } }
+
+/* a badge sits over the header bar, never over a seat; clicks go through it */
+.toast.earned { top: 4px; z-index: 30; pointer-events: none; padding: 8px 16px; font-size: 15px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+.toast.earned .goal { font-size: 13px; }
+@media (max-width: 900px) {
+  .result-banner { top: 58%; transform: translate(-50%, 0); max-width: 64%; font-size: 13px; }
+  .table-wrap { margin-bottom: 24px; }  /* the lowest seats sit near the rim */
+}
+/* very wide screens: a bigger table */
+@media (min-width: 2000px) { .table-wrap, .table-wrap[data-seats] { max-width: 1400px; } }
+
+header { position: relative; }
+.badge-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; pointer-events: none;
+  background: var(--brass); color: #1c1309; border-radius: var(--r-md); padding: 4px 16px; font-weight: 700; font-size: 15px;
+  line-height: 1.3; text-align: center; width: max-content; max-width: calc(100% - 16px); box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+.badge-note .goal { display: block; font-weight: 400; font-size: 13px; }
+@media (max-width: 900px) {
+  /* the banner sits in the clear column between the board and your seat, clear of every side seat */
+  .result-banner { top: 49%; transform: translate(-50%, 0); max-width: 40%; font-size: 13px; padding: 8px 8px; }
+}
 </style>
 </head>
 <body>
@@ -742,6 +762,7 @@ p.quick { margin: 0 0 var(--s2); font-size: 12px; color: var(--muted); }
 
 <section id="game" class="hidden">
   <header>
+    <div class="badge-note hidden" id="badge-note" role="status"></div>
     <h1 class="name">Don't Muck It</h1>
     <button class="chal-chip hidden" id="chal-chip" type="button" title="Challenge standings"></button>
     <div class="mode-toggle" role="group" aria-label="Coaching mode">
@@ -874,9 +895,9 @@ let unit = localStorage.getItem("dmi_unit") === "$" ? "$" : "BB";
 const dollars = (v) => { const d = Math.round(v * 200) / 100; return "$" + (Number.isInteger(d) ? d.toLocaleString("en-US") : d.toFixed(2)); };
 function u(text) {
   if (unit !== "$" || typeof text !== "string") return text;
-  return text.replace(/(\d[\d,]*(?:\.\d+)?) BB\b/g, (_, n) => dollars(+n.replace(/,/g, ""))).replace(/\bin BB\b/g, "in $");
+  return text.replace(/(\d[\d,]*(?:\.\d+)?)[  ]BB\b/g, (_, n) => dollars(+n.replace(/,/g, ""))).replace(/\bin BB\b/g, "in $");
 }
-const hasBB = (text) => typeof text === "string" && /\d BB\b|\bin BB\b/.test(text);
+const hasBB = (text) => typeof text === "string" && /\d[  ]BB\b|\bin BB\b/.test(text);
 function setText(e, text) { if (hasBB(text)) e.dataset.bb = text; else delete e.dataset.bb; e.textContent = u(text); return e; }
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) setText(e, text); return e; }
 const typing = (t = document.activeElement) => !!t && t.matches && t.matches("input:not([type=range]), textarea, select");
@@ -890,12 +911,13 @@ function setReads(data) {
   if (data.new_badges && data.new_badges.length) badgeToast(data.new_badges);
 }
 // A badge is told once, when the server first sees it earned.
+// It shows in the header bar, so it never covers a seat; clicks go through it.
 function badgeToast(list) {
-  const t = $("toast");
+  const t = $("badge-note");
   t.replaceChildren((list.length === 1 ? "Badge earned: " : "Badges earned: ") + list.map((b) => b.name).join(", "),
     el("span", "goal", list.length === 1 ? list[0].goal : "See them in Stats."));
-  t.classList.add("earned"); t.classList.remove("hidden");
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.add("hidden"), 4500);
+  t.classList.remove("hidden");
+  clearTimeout(badgeToast.h); badgeToast.h = setTimeout(() => t.classList.add("hidden"), 4500);
 }
 // Film studies are written in the background every few hands and land in the inbox. While one is being written the
 // inbox button says so, and the page looks again every 10 s, so the count goes up even if the player stops playing.
@@ -915,7 +937,7 @@ function setInbox(count) {
 }
 
 const bbNum = (chips) => { const v = chips / (view ? view.big_blind : 100); return Number.isInteger(v) ? String(v) : Math.round(v * 100) % 10 ? v.toFixed(2) : v.toFixed(1); };  // a split pot can leave a quarter BB: never round a stack
-const bb = (chips) => bbNum(chips) + " BB";
+const bb = (chips) => bbNum(chips) + "\u00a0BB";  // no line break between a number and BB
 const signedBB = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2).replace(/(\.\d)0$/, "$1") + " BB";
 
 function toast(msg) {
@@ -1217,6 +1239,16 @@ function chipStack(chips) {
   return s;
 }
 
+// On a phone the table stands upright and the board fills its width, so no seat sits beside the board or the
+// result banner: side seats go above the board or below the banner. [x %, y %] by number of seats, you first.
+const PHONE_SPOTS = {
+  2: [[50, 94], [50, 7]],
+  3: [[50, 94], [15, 14], [85, 14]],
+  4: [[50, 94], [14, 14], [50, 7], [86, 14]],
+  5: [[50, 94], [13, 86], [14, 14], [86, 14], [87, 86]],
+  6: [[50, 94], [13, 86], [14, 14], [50, 7], [86, 14], [87, 86]],
+};
+const phoneSpot = (i, n) => { const [x, y] = PHONE_SPOTS[n][i]; return { x, y }; };
 function seatSpot(i, n, rx = 45, ry = 42) {
   const a = Math.PI / 2 + (i * 2 * Math.PI) / n; // seat 0 (you) at the bottom
   return { x: 50 + rx * Math.cos(a), y: 50 + ry * Math.sin(a) };
@@ -1261,7 +1293,7 @@ function render() {
   const winners = view.result ? view.result.winners : [];
   const newHand = view.hand !== dealtHand;
   view.seats.forEach((s, i) => {
-    const p = upright ? seatSpot(i, n, 37, 44) : seatSpot(i, n, 44, 42);
+    const p = upright ? phoneSpot(i, n) : seatSpot(i, n, 44, 42);
     const won = winners.includes(s.seat), shine = won && shoneHand !== view.hand;  // the gold sweep plays once per pot
     const seat = el("div", "seat" + (s.seat === 0 ? " hero" : "") + (view.actor === s.seat ? " acting" : "") + (s.folded ? " folded" : "") + (won ? " winner" : "") + (shine && !CALM ? " shine" : ""));
     seat.dataset.seat = s.seat;
@@ -1301,7 +1333,7 @@ function render() {
     if (s.bet > 0) {
       // On a phone the cards fill the middle, so a side seat's bet sits just under its plate.
       const b = !upright ? seatSpot(i, n, 31, 24)  // between the seat and the (wider) board
-        : { x: p.x + (50 - p.x) * 0.2, y: p.y + (p.y < 25 ? (n <= 3 ? 21 : 15) : p.y > 75 ? -17 : 12) };  // a square table (1-2 bots) is shorter
+        : { x: p.x + (50 - p.x) * 0.2, y: p.y + (p.y < 25 ? (Math.abs(p.x - 50) < 10 ? 21 : 14) : p.y > 75 ? -17 : 12) };  // a side seat's bet stays above the board
       const bet = el("div", "bet"); bet.style.left = b.x + "%"; bet.style.top = b.y + "%";
       bet.append(chipStack(s.bet), u(bb(s.bet))); wrap.append(bet);
     }
@@ -1327,7 +1359,7 @@ function render() {
     const card = cardEl(c, (i >= lastBoard ? "deal" : "") + (playing.length ? (playing.includes(c) ? " plays" : " dim") : ""));
     card.style.animationDelay = Math.max(0, i - lastBoard) * 90 + "ms"; board.append(card);
   });
-  if (view.hand && !view.result) for (let i = view.board.length; i < 5; i++) board.append(el("div", "card slot"));  // none between hands
+  if (view.board.length && !view.result) for (let i = view.board.length; i < 5; i++) board.append(el("div", "card slot"));  // from the flop on, until the hand ends
   lastBoard = view.board.length;
   const pot = $("pot"); pot.replaceChildren();
   if (view.pot) { const amt = el("span"); countTo(amt, "pot", view.pot, (c) => u("Pot " + bb(c))); pot.append(chipStack(view.pot), amt); } else shownAmt.pot = 0;

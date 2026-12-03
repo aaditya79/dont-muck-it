@@ -63,7 +63,8 @@ TABLES = {
         "pot_bb DOUBLE, to_call_bb DOUBLE, pot_odds_pct DOUBLE, stack_bb DOUBLE, opponents INT, "
         "equity_pct DOUBLE, hand_strength_pct DOUBLE",
         "One row: the decision in front of the player. Money is in big blinds (BB). "
-        "pot_odds_pct is the equity a call needs to break even. equity_pct is the chance to win "
+        "pot_odds_pct is the equity a call needs to break even, counting what players still to act are "
+        "expected to put in (the same number as the price meter). equity_pct is the chance to win "
         "at showdown against all opponents still in. hand_strength_pct is the share of all "
         "possible hands the player's hand beats right now.",
     ),
@@ -454,6 +455,10 @@ class Spot:
 
     def _spot_row(self) -> dict:
         info, n = self.info, len(self.scenarios)
+        # The price of a call is its share of the chips it can win, from the call's own play-out: so with
+        # players still to act, side pots or a short all in, it is the same number as the meter and the EV.
+        call = next((a for a in self.actions if a["move"] == "call" and a["_meter"]), None)
+        price = call["_meter"]["need_pct"] if call else round(100 * info.to_call / (info.pot + info.to_call), 1)
         share = 0.0
         for sc in self.scenarios:  # a tie for the best hand splits the pot
             best = min([sc.hero_rank, *sc.ranks])
@@ -463,7 +468,7 @@ class Spot:
             "hand": info.hand, "street": STREETS[info.street], "board": " ".join(info.board),
             "hero_cards": " ".join(info.hero), "hero_class": hand_class(*info.hero),
             "position": info.position, "pot_bb": bb(info.pot), "to_call_bb": bb(info.to_call),
-            "pot_odds_pct": round(100 * info.to_call / (info.pot + info.to_call), 1),
+            "pot_odds_pct": price,
             "stack_bb": bb(info.stack), "opponents": len(info.opponents),
             "equity_pct": round(100 * share / n, 1),
             "hand_strength_pct": round(100 * strength(info.hero, info.board), 1),

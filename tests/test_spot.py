@@ -4,10 +4,12 @@ Most spots here are built by hand with a known opponent range, so the right
 answer doesn't depend on the range model or on luck in the sampling.
 """
 
+import random
+
 import pytest
 
 from poker import bots, spot
-from poker.engine import HUMAN, Table
+from poker.engine import BIG_BLIND, HUMAN, Table
 from poker.spot import Opponent, Spot, SpotInfo, hero_winnings, modeled_range, uniform_range
 from poker.strength import hand_class, strength
 
@@ -304,3 +306,41 @@ def test_the_meter_turns_red_exactly_when_calling_loses():
     assert win["_meter"] == {"win_pct": 100.0, "need_pct": 33.3, "ahead": True} and win["ev_bb"] > 0
     for shares in ({"KK": 0.98, "QJo": 0.02}, {"KK": 0.90, "QJo": 0.10}):
         assert_meter_agrees(action(all_in_raise_spot(shares), "call"))
+
+
+def test_the_spot_table_the_meter_and_the_ev_agree_on_the_price_of_a_call():
+    # 50 call decisions from random play at 1 to 5 bots, at least 15 of them multiway and 5 with a side pot
+    # (someone all in, or the player short of the call). The spot table's pot_odds_pct is the meter's need_pct,
+    # and both match the call's EV: ev = winnable × (win% − need%), so the call gains exactly when win% ≥ need%.
+    rng, seen, multiway, side_pots = random.Random(5), 0, 0, 0
+    for t in range(400):
+        if seen >= 50 and multiway >= 15 and side_pots >= 5:
+            break
+        table = Table([rng.choice(list(bots.STYLES)) for _ in range(1 + t % 5)], seed=300 + t)
+        for _ in range(6):
+            table.start_hand()
+            table.run_bots()
+            while table.actor == HUMAN:
+                lg = table.legal()
+                if lg["to_call"]:
+                    s = spot.build(table, [], samples=200)
+                    call = next(a for a in s.actions if a["move"] == "call")
+                    meter, info = call["_meter"], s.info
+                    price = s.con.execute("SELECT pot_odds_pct FROM spot").fetchone()[0]
+                    if meter:
+                        assert price == meter["need_pct"], (price, meter)
+                        winnable = call["_add"] / meter["need_pct"] * 100 / BIG_BLIND
+                        assert call["ev_bb"] == pytest.approx(winnable * (meter["win_pct"] - meter["need_pct"]) / 100, abs=0.002 * winnable + 0.02)
+                        assert meter["ahead"] == (call["ev_bb"] >= -0.005) or abs(call["ev_bb"]) < 0.02
+                        seen += 1
+                        multiway += len(info.opponents) >= 2
+                        side_pots += info.stack <= info.to_call or any(o.stack == 0 for o in info.opponents)
+                # mostly call, sometimes move all in, so stacks get short and side pots happen
+                if lg["can_raise"] and rng.random() < 0.15:
+                    table.act(HUMAN, "raise", lg["max_raise_to"])
+                elif lg["to_call"] and rng.random() < 0.2:
+                    table.act(HUMAN, "fold")
+                else:
+                    table.act(HUMAN, "call" if lg["to_call"] else "check")
+                table.run_bots()
+    assert seen >= 50 and multiway >= 15 and side_pots >= 5, (seen, multiway, side_pots)
