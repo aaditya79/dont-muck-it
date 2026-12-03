@@ -1024,6 +1024,15 @@ function glyphs(codes) {
   return f;
 }
 // A bet as a small stack: more chips for a bigger bet, on a log scale (1 BB is one chip, 100 BB is five).
+// The strip never covers a seat or a bet: drop the oldest moves until it fits, or hide it (the hand log has them all).
+function fitStrip(strip, wrap) {
+  const boxes = [...wrap.querySelectorAll(".seat, .bet")].map((e) => e.getBoundingClientRect());
+  const hits = () => {
+    const r = strip.getBoundingClientRect();
+    return boxes.some((b) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
+  };
+  while (strip.children.length && hits()) strip.firstElementChild.remove();
+}
 // A stack that grows with the amount: 1 chip for a blind, up to two columns of 8 for a big pot.
 function chipStack(chips) {
   const bbs = chips / (view ? view.big_blind : 100);
@@ -1144,6 +1153,7 @@ function render() {
     return el("li", "m " + m.kind, `${who} ${m.verb.toLowerCase()}${m.amount ? " " + bb(m.amount) : ""}${m.all_in ? " · all in" : ""}`);
   }));
   wrap.dataset.seats = view.seats.length;  // the table's size follows the number of seats
+  fitStrip(strip, wrap);
   const banner = $("result");
   if (view.result) { setText(banner, resultText(view.result, view.seats.map((s) => s.name))); banner.className = "result-banner" + (view.result.winners.includes(0) ? " mine" : ""); }
   else banner.className = "result-banner hidden";
@@ -1239,17 +1249,17 @@ document.addEventListener("keydown", (e) => {
 
 function renderMath() {
   const lg = view.legal, rows = [], meter = $("meter");
-  const priced = !!(lg && lg.to_call && turnBest && mode === "hint" && turnBest.equity_pct != null && !replay);
+  const priced = !!(lg && lg.to_call && turnBest && mode === "hint" && turnBest.meter && !replay);
   meter.classList.toggle("hidden", !priced);
   if (priced) {
-    const win = turnBest.equity_pct, need = turnBest.pot_odds_pct, ahead = win >= need;
+    const { win_pct: win, need_pct: need, ahead } = turnBest.meter;  // from the call's own play-out: agrees with its ev
     meter.className = "meter " + (ahead ? "good" : "bad");
     const bar = el("span", "bar"), fill = el("span", "fill"), tick = el("span", "need");
     fill.style.width = Math.min(100, win) + "%"; tick.style.left = Math.min(100, need) + "%"; bar.append(fill, tick); bar.setAttribute("aria-hidden", "true");
     const text = el("span", "words");
     text.append(el("b", "", `You win ${win}%`), el("span", "rel", ahead ? " ≥ " : " < "), el("span", "", `need ${need}% to call`));
     meter.replaceChildren(text, bar);
-    meter.title = "Your chance to win against their range (spot.equity_pct), and the share of the final pot a call costs (spot.pot_odds_pct)";
+    meter.title = "If you call: your share of the chips you can win, against the hands that stay in (side pots counted), and the share a call costs";
   }
   if (lg) {
     rows.push(["To call", lg.to_call ? bb(lg.to_call) : "nothing"]);

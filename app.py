@@ -420,10 +420,10 @@ def _best(s: Session) -> dict | None:
     if s.mode != "hint" or not s.solved or s.table.actor != HUMAN:
         return None
     best = s.solved.best
-    # the price meter: the same spot row the coach cites, so the page and the coach never disagree
-    equity, price = s.solved.con.execute("SELECT equity_pct, pot_odds_pct FROM spot").fetchone()
+    # the price meter comes from the call's own play-out, so it always agrees with the sign of its ev
+    call = next((a for a in s.solved.actions if a["move"] == "call"), None)
     return {"hand": s.solved.info.hand, "move": best["move"], "raise_to_bb": best["raise_to_bb"],
-            "equity_pct": equity, "pot_odds_pct": price,
+            "meter": call and call["_meter"],
             "label": spot.describe(best), "moves": _moves(s.solved),
             "headline": coach.headline(s.solved, "hint"), "note": coach.memory_note(s.solved, "hint")}
 

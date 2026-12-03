@@ -275,13 +275,21 @@ def fold_chance(info: SpotInfo, opp: Opponent, hand: Hand, add: int, level: int)
     return bots.policy(bots.STYLES[opp.style], strength(hand, info.board), sit)["fold"]
 
 
-def play_out(info: SpotInfo, scenarios: list[Scenario], add: int, level: int) -> tuple[float, float | None]:
+@dataclass
+class PlayOut:
+    ev: float                    # average chips won compared with folding
+    called: float | None         # chance to win when at least one bot stays in (None if they always all fold)
+    won: float                   # average chips collected at showdown, side pots included
+    winnable: float              # average chips we could collect: every layer of the pot we paid into
+
+
+def play_out(info: SpotInfo, scenarios: list[Scenario], add: int, level: int) -> PlayOut:
     """What happens when we put in `add` more chips and the bet to match becomes `level`.
 
-    Returns the average chips won compared with folding, and our chance to win in the
-    scenarios where at least one bot stays in (None if they always all fold).
+    ev = won - add, so won / winnable >= add / winnable exactly when ev >= 0: the price meter
+    compares those two shares, and can never disagree with the sign of the move's ev.
     """
-    total = share = called = 0.0
+    total = share = called = winnable = 0.0
     for sc in scenarios:
         others, live = [(paid, None) for paid in info.dead], []
         for opp, hand, rank, luck in zip(info.opponents, sc.hands, sc.ranks, sc.luck):
@@ -291,13 +299,15 @@ def play_out(info: SpotInfo, scenarios: list[Scenario], add: int, level: int) ->
             else:
                 others.append((opp.paid + owes, rank))
                 live.append(rank)
-        total += hero_winnings(info.paid + add, sc.hero_rank, others) - add
+        total += hero_winnings(info.paid + add, sc.hero_rank, others)
+        winnable += hero_winnings(info.paid + add, 0, others)  # rank 0 beats every hand: all we could win
         if live:
             called += 1
             best = min([sc.hero_rank, *live])
             if sc.hero_rank == best:  # a tie for the best hand counts as a share
                 share += 1 / (1 + live.count(best))
-    return total / len(scenarios), (share / called if called else None)
+    n = len(scenarios)
+    return PlayOut(ev=total / n - add, called=share / called if called else None, won=total / n, winnable=winnable / n)
 
 
 def candidate_moves(info: SpotInfo) -> list[dict]:
@@ -402,20 +412,26 @@ class Spot:
     # ---- rows ----
     def _score(self, move: dict) -> dict:
         info = self.info
+        meter = None
         if move["move"] == "fold":
             add, level, ev, called = 0, info.max_bet, 0.0, None
         else:
             raise_to = move["raise_to"]
             add = raise_to - info.bet if raise_to else info.to_call
             level = raise_to or info.max_bet
-            ev, called = play_out(info, self.scenarios, add, level)
+            out = play_out(info, self.scenarios, add, level)
+            ev, called = out.ev, out.called
+            if move["move"] == "call" and out.winnable:
+                # the price meter: our share of the chips we can win, against the share a call costs
+                meter = {"win_pct": round(100 * out.won / out.winnable, 1), "need_pct": round(100 * add / out.winnable, 1),
+                         "ahead": out.won >= add}
         return {
             "id": 0, "move": move["move"], "size": move["size"],
             "raise_to_bb": bb(move["raise_to"]) if move["raise_to"] else None,
             "cost_bb": bb(add), "ev_bb": bb(ev),
             "equity_when_called": None if called is None else round(100 * called, 1),
             "rank": 0, "recommended": False,
-            "hero_chose": None, "bb_lost": None, "_add": add, "_level": level,
+            "hero_chose": None, "bb_lost": None, "_add": add, "_level": level, "_meter": meter,
             "_opening": move["move"] == "raise" and info.max_bet == 0,
         }
 

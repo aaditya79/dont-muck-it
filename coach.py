@@ -311,6 +311,8 @@ How to answer:
   repeat a query, and never run more than {flow_guard.MAX_QUERIES}.
 - Once a query returns the numbers the question needs, answer with them. Don't re-query the same count or
   total in another form. 0 is an answer too ("0 of 2 decisions").
+- To count rows that meet a condition, use count(*) with WHERE (one query per condition), never
+  count(CASE WHEN ...) or sum(CASE ...): a number built from CASE can't be checked, so it is blocked.
 - Answer with 0 to 4 claims. A claim is one short sentence that states exactly one cell, plus where the
   cell is: value (the number, copied exactly), table, column, and row_id (like "q1.r1").
 - A cell is a column selected under its own name, or a plain aggregate of one column: count(*), count(x),

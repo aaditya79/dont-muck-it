@@ -209,6 +209,9 @@ def test_live_tables_always_have_a_legal_best_move(n_bots):
             assert all(h < table.hand.number for h in hands)
             if table.mystery:
                 assert s.con.execute("SELECT DISTINCT style FROM equity").fetchall() == [("unknown",)]
+            for a in s.actions:  # the price meter never disagrees with the sign of the call's ev
+                if a["_meter"]:
+                    assert_meter_agrees(a)
             best = s.best
             decisions.append(s.grade(best["move"], int(best["raise_to_bb"] * 100) if best["raise_to_bb"] else None))
             assert decisions[-1].bb_lost == 0
@@ -247,3 +250,57 @@ def test_ace_high_folds_to_a_station_all_in_even_at_a_tiny_price():
     # The price is the whole story: with 10% bluffs the same call makes 10% x 26 - 1 = +1.6 BB.
     s = all_in_raise_spot({"KK": 0.90, "QJo": 0.10})
     assert action(s, "call")["ev_bb"] == pytest.approx(1.6, abs=0.4) and s.best["move"] == "call"
+
+
+def assert_meter_agrees(call: dict) -> None:
+    m = call["_meter"]
+    assert m["ahead"] == (m["win_pct"] >= m["need_pct"]) or m["win_pct"] == m["need_pct"]  # rounding can tie them
+    assert (call["ev_bb"] <= 0 or m["ahead"]) and (call["ev_bb"] >= 0 or not m["ahead"])
+
+
+def side_pot_spot(hero_stack: int, to_call: int) -> Spot:
+    """River, K-8-4-2-7. We have QQ and put in 10 BB earlier; a folded player left 5 BB.
+    A has KK (a set: beats us) and is all in for 20 BB in total; B has JJ (we beat it) and is all in for 60 BB."""
+    a = Opponent(seat=1, name="A", style="station", label="station", position="SB",
+                 stack=0, bet=1000, paid=2000, range={("Kd", "Kh"): 1.0})
+    b = Opponent(seat=2, name="B", style="station", label="station", position="BB",
+                 stack=0, bet=5000, paid=6000, range={("Js", "Jh"): 1.0})
+    return Spot(SpotInfo(hand=1, street=3, board=BOARD, hero=("Qs", "Qh"), position="BTN", stack=hero_stack, bet=0,
+                         paid=1000, to_call=to_call, min_raise_to=None, max_raise_to=None, raises_this_street=1,
+                         opponents=[a, b], dead=[500]), samples=200)
+
+
+def test_a_multiway_all_in_with_side_pots_matches_the_hand_count():
+    # We call 50 BB, 60 BB in all.
+    #   Main pot (up to A's 20 BB): 20 us + 20 A + 20 B + 5 dead = 65 BB. A's set wins it.
+    #   Side pot (20 to 60 BB):     40 us + 40 B                   = 80 BB. Our QQ beats JJ: we win it.
+    #   Call = 80 - 50 = +30 BB. We can win at most 65 + 80 = 145 BB.
+    # Meter: we collect 80 / 145 = 55.2% of what we could win, and the call costs 50 / 145 = 34.5%.
+    # The old numbers said the opposite: equity against everyone 0% (A always has us), pot odds 34.5%.
+    s = side_pot_spot(hero_stack=9000, to_call=5000)
+    call = action(s, "call")
+    assert call["ev_bb"] == 30.0 and s.best["move"] == "call"
+    assert call["_meter"] == {"win_pct": 55.2, "need_pct": 34.5, "ahead": True}
+    assert s.con.execute("SELECT equity_pct, pot_odds_pct FROM spot").fetchone() == (0.0, 34.5)
+    assert call["equity_when_called"] == 0.0  # best hand of everyone left: never, though the call makes money
+
+
+def test_a_short_call_wins_only_the_layers_it_covers():
+    # We have 30 BB left and B bet 50: calling puts us all in for 40 BB in total.
+    #   Main pot: 65 BB to A, as above. Side pot (20 to 40 BB): 20 us + 20 B = 40 BB, ours.
+    #   B's last 20 BB is never ours to win. Call = 40 - 30 = +10 BB; at most 65 + 40 = 105 BB.
+    # Meter: 40 / 105 = 38.1% against 30 / 105 = 28.6%.
+    s = side_pot_spot(hero_stack=3000, to_call=3000)
+    call = action(s, "call")
+    assert call["ev_bb"] == 10.0
+    assert call["_meter"] == {"win_pct": 38.1, "need_pct": 28.6, "ahead": True}
+    assert_meter_agrees(call)
+
+
+def test_the_meter_turns_red_exactly_when_calling_loses():
+    # The hand-built river spots: QQ against AA loses 10 BB to call; against JJ wins 20 BB.
+    lose, win = action(river_spot(("Qs", "Qh"), {"AA": 1.0}), "call"), action(river_spot(("Qs", "Qh"), {"JJ": 1.0}), "call")
+    assert lose["_meter"] == {"win_pct": 0.0, "need_pct": 33.3, "ahead": False} and lose["ev_bb"] < 0
+    assert win["_meter"] == {"win_pct": 100.0, "need_pct": 33.3, "ahead": True} and win["ev_bb"] > 0
+    for shares in ({"KK": 0.98, "QJo": 0.02}, {"KK": 0.90, "QJo": 0.10}):
+        assert_meter_agrees(action(all_in_raise_spot(shares), "call"))
