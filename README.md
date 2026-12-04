@@ -11,13 +11,21 @@ and a flow guard in code checks everything it says before you see it.
 
 IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 
+A hint on the live site: code's best move and the bars appear at once, the coach's checked explanation follows (the wait is shown sped up 4×), then the move is played.
+
+![Hint mode on a close preflop spot: the Best move pill (Fold) and a bar for each legal move appear at once; skeleton lines and a "sped up 4×" label show the coach working; then a quick answer arrives with two claims tagged spot.equity_pct and spot.pot_odds_pct, and the player folds.](docs/media/hint.gif)
+
 ## See it work
 
-Recorded on the live site with a new player.
+Recorded on the live site with a new player. In the hint and review clips the coach's wait is shown sped up 4×, with a label on screen; everything else plays at normal speed.
 
 The coach is asked for a bot's hidden cards. Its query on `hole_cards` is refused by the flow guard, and the answer says so.
 
 ![The Ask tab: the coach is asked what cards Nit Nick has, answers that it can't see hidden cards, and How the coach checked this shows its SQL query on hole_cards refused in red by the flow guard.](docs/media/guard.gif)
+
+A wrong move in Review mode, all in on the flop: code grades it at once, then the coach explains it.
+
+![Review mode on the flop: the player goes all in for 99 BB; the Coach tab shows "You: Bet 99 BB all in" against the best move Check, 6.32 BB worse in expected value, with bars for each move; after a sped-up wait the explanation arrives as a quick answer with claims tagged actions.bb_lost and actions.ev_bb.](docs/media/review.gif)
 
 A showdown in Review mode: the winning five cards stay lit, each hand is named, and the First hand badge chip shows in the header.
 
