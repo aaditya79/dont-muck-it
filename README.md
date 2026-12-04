@@ -13,7 +13,7 @@ IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 
 A hint on the live site: code's best move and the bars appear at once, the coach's checked explanation follows (the wait is shown sped up 4×), then the move is played.
 
-![Hint mode on a close preflop spot: the Best move pill (Fold) and a bar for each legal move appear at once; skeleton lines and a "sped up 4×" label show the coach working; then a quick answer arrives with two claims tagged spot.equity_pct and spot.pot_odds_pct, and the player folds.](docs/media/hint.gif)
+![Hint mode on a close preflop spot with ace-king suited: the Best move pill (Raise to 4 BB), a bar for each legal move and the price meter ("Your share if you call: 51.9% ≥ need 16.7% to call") appear at once; skeleton lines and a "sped up 4×" label show the coach working; then a quick answer arrives with two checked claims, "Raising to 4 BB has an expected value of 2.51 BB" (actions.ev_bb) and "You win 51.9% at showdown against their range" (spot.equity_pct), and the player raises to 4 BB.](docs/media/hint.gif)
 
 ## See it work
 
