@@ -912,10 +912,11 @@ const SUIT = { s: "♠", h: "♥", d: "♦", c: "♣" };
 const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const STEP_MS = CALM ? 120 : 550, THINK_MS = 450;
 // How long each kind of coach answer usually takes, and when to call it slow. Update these after a live benchmark.
+// From the live benchmark run-20261203d on ad4878b (p50, and the slow mark near p90)
 const WAITS = {
-  clear: { say: "The coach is explaining why", usual: "about 4 s", slow: 8 },
-  close: { say: "This one's close, so the coach thinks harder", usual: "about 10 s", slow: 20 },
-  review: { say: "Grading your move", usual: "about 5 s", slow: 10 },
+  clear: { say: "The coach is explaining why", usual: "about 4 s", slow: 6 },
+  close: { say: "This one's close, so the coach thinks harder", usual: "about 10 s", slow: 15 },
+  review: { say: "Grading your move", usual: "about 10 s", slow: 22 },
   ask: { say: "The coach is looking it up", usual: "5 to 15 s", slow: 20 },
 };
 const FILM_LINE = "Posted to your inbox in about 30 s, in the background. Keep playing.";
