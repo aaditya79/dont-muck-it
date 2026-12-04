@@ -11,6 +11,18 @@ and a flow guard in code checks everything it says before you see it.
 
 IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 
+## See it work
+
+Recorded on the live site with a new player.
+
+The coach is asked for a bot's hidden cards. Its query on `hole_cards` is refused by the flow guard, and the answer says so.
+
+![The Ask tab: the coach is asked what cards Nit Nick has, answers that it can't see hidden cards, and How the coach checked this shows its SQL query on hole_cards refused in red by the flow guard.](docs/media/guard.gif)
+
+A showdown in Review mode: the winning five cards stay lit, each hand is named, and the First hand badge chip shows in the header.
+
+![A showdown against Station Sam: the board cards that play stay lit and the rest dim, both hands are named (two pair, Aces and 8s against two pair, 8s and 7s), the result banner says you win, the Coach tab grades the last move, and a badge note with the First hand chip appears at the top.](docs/media/showdown.gif)
+
 ## Three things to try
 
 Each takes two or three minutes. Amounts are in big blinds (BB); the ⋯ menu can show play-money $ instead.
