@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 import time
 
 import pytest
@@ -35,17 +36,45 @@ def wait_for(condition, seconds=2.0):
         time.sleep(0.01)
 
 
+class _Run(dict):
+    """One run of the slow coach. Setting run["release"] = True lets it answer: it sets an asyncio.Event on the
+    app's event loop (the test runs in another thread), so the coach wakes exactly then, without polling."""
+
+    def __init__(self, loop, **fields):
+        super().__init__(**fields)
+        self.loop, self.go = loop, asyncio.Event()
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        if key == "release" and value:
+            self.loop.call_soon_threadsafe(self.go.set)
+
+
+class _Runs(list):
+    """Every run the slow coach started, and a way to wait for the nth one to start without polling."""
+
+    def __init__(self):
+        super().__init__()
+        self.changed = threading.Condition()
+
+    def started(self, n: int = 1, seconds: float = 60.0) -> "_Run":
+        with self.changed:
+            assert self.changed.wait_for(lambda: len(self) >= n, timeout=seconds), "the coach never started"
+        return self[n - 1]
+
+
 @pytest.fixture
 def slow_coach(monkeypatch):
     """A coach that waits until told to answer, and records every run that was started."""
-    runs = []
+    runs = _Runs()
 
     async def advise(sp: Spot, mode: str = "hint", make_model=None, session_id=None, visitor=None, ticket=None):
-        run = {"mode": mode, "hand": sp.info.hand, "street": sp.info.street, "state": "running"}
-        runs.append(run)
+        run = _Run(asyncio.get_running_loop(), mode=mode, hand=sp.info.hand, street=sp.info.street, state="running")
+        with runs.changed:
+            runs.append(run)
+            runs.changed.notify_all()
         try:
-            while not run.get("release"):
-                await asyncio.sleep(0.01)
+            await run.go.wait()
         except asyncio.CancelledError:
             run["state"] = "cancelled"
             raise
@@ -77,15 +106,15 @@ def test_the_hint_starts_as_soon_as_it_is_our_turn(client, slow_coach):
 def test_a_hint_that_arrives_after_the_move_is_kept_with_that_move(client, slow_coach):
     sid, data = sit_down(client, "hint")
     assert data["n"] == 0 and data["coach_pending"] == ["hint"]
-    wait_for(lambda: slow_coach and slow_coach[-1]["state"] == "running")
-    first = slow_coach[0]
+    hand = data["view"]["hand"]  # usually 1, but 2 when everyone folded to us in hand 1 (the bots' play varies)
+    first = slow_coach.started(1)  # waits on a condition, not a clock
     after = client.post(f"/api/table/{sid}/act", json={"action": "call"}).json()  # doesn't wait for the coach
     assert after["graded"]["hero_move"] in ("call", "check") and after["n"] == 1
     assert first["state"] == "running"                       # not cancelled: it belongs to move 0
     assert after["coach_pending"] == (["hint"] if after["view"]["legal"] else [])  # only a hint for the new spot
     first["release"] = True
     hint = client.get(f"/api/table/{sid}/coach/hint", params={"n": 0}).json()
-    assert hint["kind"] == "hint" and hint["hand"] == 1 and first["state"] == "done"
+    assert hint["kind"] == "hint" and hint["hand"] == hand and first["state"] == "done"
     assert client.get(f"/api/table/{sid}/coach/hint", params={"n": 0}).json() == hint   # kept
     assert client.get(f"/api/table/{sid}/coach/hint", params={"n": 7}).status_code == 404
 
@@ -93,9 +122,10 @@ def test_a_hint_that_arrives_after_the_move_is_kept_with_that_move(client, slow_
     for run in slow_coach:
         run["release"] = True
     state = client.get(f"/api/table/{sid}").json()
-    mine = [st for st in state["log"][0]["steps"] if st["event"]["seat"] == 0]
+    entry, = [h for h in state["log"] if h["hand"] == hand]
+    mine = [st for st in entry["steps"] if st["event"]["seat"] == 0]
     assert mine[0]["n"] == 0 and mine[0]["graded"] == after["graded"]
-    assert state["log"][0]["hand"] == 1 and len(state["log"][0]["cards"]) == 2
+    assert len(entry["cards"]) == 2
     assert state["explained"]["hint:0"] == hint
 
 
