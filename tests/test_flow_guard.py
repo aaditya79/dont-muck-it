@@ -544,6 +544,8 @@ def test_a_fold_is_not_explained_by_what_folding_gains():
     from coach import template_claims
     assert [c.column for c in template_claims(s)] == ["equity_pct", "pot_odds_pct"]
     assert "need" in template_claims(s)[0].text and "compared with folding" not in template_claims(s)[0].text
+    assert "at showdown against their range" in template_claims(s)[0].text
+    assert check_advice(s, ledger, "fold", None, [Claim(**{**vars(template_claims(s)[0]), "row_id": "q2.r1"}), price]).clean
 
 
 def _facing_a_bet():
@@ -646,3 +648,14 @@ def test_true_sentences_the_guard_used_to_block_on_wording():
     assert _reasons(s, ledger, f"You should fold: they fold {equity:g}% of the time.", equity, "equity_pct") == ["wrong_column"]
     assert _reasons(s, ledger, f"When we get called, we win {equity:g}% of the time.", equity, "equity_pct") == ["wrong_column"]
     assert _reasons(s, ledger, f"{fold['opponent']}'s calling hands are {fold['fold_pct']:g}% of his range.", fold["fold_pct"], "fold_pct", "fold_chance", "q3.r1") == ["wrong_column"]
+
+
+def test_equity_said_as_at_showdown_against_their_range_passes():
+    """The wording the coach uses for spot.equity_pct since Dec 4, so it can't be read as the price meter's share."""
+    s, ledger, here, _ = _facing_a_bet()
+    equity, price = here["equity_pct"], here["pot_odds_pct"]
+    for text in (f"You win {equity:g}% at showdown against their range.",
+                 f"You win {equity:g}% at showdown against their range but need {price:g}% to call."):
+        assert _reasons(s, ledger, text, equity, "equity_pct") == [], text
+    # still only the equity cell: the price said this way is blocked
+    assert _reasons(s, ledger, f"You win {price:g}% at showdown against their range.", price, "pot_odds_pct") == ["wrong_column"]

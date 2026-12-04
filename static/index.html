@@ -1552,8 +1552,8 @@ function renderMath() {
     fill.style.width = Math.min(100, win) + "%"; tick.style.left = Math.min(100, need) + "%"; bar.append(fill, tick); bar.setAttribute("aria-hidden", "true");
     const text = el("span", "words");
     // close: showdown equity and the call's EV point different ways (players still to act may fold or add chips)
-    if (close) text.append(el("b", "", "Close: players still to act"), el("span", "", ` · win ${win}% vs need ${need}%`));
-    else text.append(el("b", "", `You win ${win}%`), el("span", "rel", ahead ? " ≥ " : " < "), el("span", "", `need ${need}% to call`));
+    if (close) text.append(el("b", "", "Close: players still to act"), el("span", "", ` · your share if you call ${win}% vs need ${need}%`));
+    else text.append(el("b", "", `Your share if you call: ${win}%`), el("span", "rel", ahead ? " ≥ " : " < "), el("span", "", `need ${need}% to call`));
     meter.replaceChildren(text, bar);
     meter.title = "If you call: your share of the chips you can win, against the hands that stay in (side pots counted), and the share a call costs";
   }

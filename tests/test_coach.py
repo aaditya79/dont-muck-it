@@ -216,7 +216,7 @@ def test_everything_down_still_gives_the_best_move():
     assert result.status == "template" and result.error == "RuntimeError: 503"
     assert result.move == "call" and result.headline.endswith(": call.")
     assert [c.text for c in result.claims] == ["It gains 20 BB compared with folding.",
-                                              "Your chance to win at showdown is 100%."]
+                                              "You win 100% at showdown against their range."]
 
 
 def test_the_coach_can_be_switched_off(monkeypatch):
@@ -405,3 +405,12 @@ def test_cancelled_slow_runs_give_back_every_model_slot(monkeypatch):
     results = asyncio.run(many())
     assert all(r.status == "passed" and r.info["quick"] for r in results)
     assert coach._slots.free == 3 and not any(t.waiter and not t.waiter.done() for *_, t in coach._slots.queue)
+
+
+def test_template_claims_say_equity_is_at_showdown_against_their_range(table):
+    """Code's own claims for spot.equity_pct use the same wording the prompt asks of the model, so neither reads
+    as the price meter's number ("Your share if you call")."""
+    s = spot.build(table, samples=500)
+    texts = [c.text for c in coach.template_claims(s) if c.column == "equity_pct"]
+    assert texts and all("at showdown against their range" in t for t in texts), texts
+    assert "at showdown against their range" in coach.VOICE

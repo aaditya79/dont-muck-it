@@ -68,7 +68,10 @@ MAX_TURNS = flow_guard.MAX_QUERIES + 4  # room for every allowed query, the limi
 BACKOFF_SECONDS = (1, 4)       # waits before retrying the first model, then the other model gets one try
 ASSUMPTION = "against these bots, assuming no more betting (all in only if it wins by 3 BB or more)"  # what "best move" means here
 # How the coach is asked to write. Wording only: no rule about numbers or moves.
-VOICE = '''- Talk to the player as "you" ("you win 40% of the time", "your hand"). Never "we", "our" or "us".
+VOICE = '''- Talk to the player as "you" ("you win 40% at showdown against their range", "your hand"). Never "we", "our" or "us".
+- A number from spot.equity_pct is the chance to win at showdown against their range: say so ("You win 19.8% at showdown
+  against their range"). The page's price meter shows a different number (the share of the pot you'd get if you
+  call), so never call spot.equity_pct just "you win X%".
 - Don't write table, column or row names in a sentence ("actions.ev_bb", "row q2.r1"): the citation fields carry them.
 - To compare with the best move, call it "the best move". Never "optimal", "optimally" or "the optimal play".'''
 
@@ -235,7 +238,7 @@ def instructions(ctx: RunContextWrapper[CoachContext], agent: Agent) -> str:
         notes.append("There is a bet to call, so spot.pot_odds_pct and spot.equity_pct are worth a claim each.")
         if spot.best["move"] == "fold":
             notes.append("The best move is fold. Explain it by comparing the chance to win with the price of calling, "
-                         "for example \"You win 9.4% of the time but need 29% to call\", citing spot.equity_pct. The price alone "
+                         "for example \"You win 9.4% at showdown against their range but need 29% to call\", citing spot.equity_pct. The price alone "
                          "(\"A call needs 29% to break even\") cites spot.pot_odds_pct. Don't cite ev_bb for the fold row: folding gains 0 BB by definition, "
                          "and the flow guard blocks that claim.")
     if any(o.label == "unknown" for o in info.opponents):
@@ -508,14 +511,14 @@ def template_claims(spot: Spot) -> list[Claim]:
     best = spot.best
     equity, price = spot.con.cursor().execute("SELECT equity_pct, pot_odds_pct FROM spot").fetchone()
     if best["move"] == "fold":  # "it gains 0 BB compared with folding" would say nothing
-        return [Claim(text=f"You win {equity:g}% of the time but need {price:g}% to call.", value=equity,
+        return [Claim(text=f"You win {equity:g}% at showdown against their range but need {price:g}% to call.", value=equity,
                       table="spot", column="equity_pct", row_id="code"),
                 Claim(text=f"A call needs {price:g}% to break even.", value=price,
                       table="spot", column="pot_odds_pct", row_id="code")]
     return [
         Claim(text=f"It gains {best['ev_bb']:g} BB compared with folding.", value=best["ev_bb"],
               table="actions", column="ev_bb", row_id="code"),
-        Claim(text=f"Your chance to win at showdown is {equity:g}%.", value=equity,
+        Claim(text=f"You win {equity:g}% at showdown against their range.", value=equity,
               table="spot", column="equity_pct", row_id="code"),
     ]
 
