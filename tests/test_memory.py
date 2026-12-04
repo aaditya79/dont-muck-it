@@ -197,6 +197,7 @@ def test_sessions_are_saved_restored_and_remembered(client):
     server._sessions.clear()
     again = client.get(f"/api/table/{sid}").json()
     assert again["mode"] == "review" and again["view"]["street"] == "waiting"
+    assert again["hands_played"] == 25  # the view says hand 0 until the next deal; the resume card says 25
     assert [s["stack"] for s in again["view"]["seats"]] == doc["table"]["stacks"]
     assert client.get(f"/api/table/{sid}/stats").json() == stats
     assert client.get(f"/api/table/{sid}/turns").json() == turns

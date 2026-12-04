@@ -2520,7 +2520,8 @@ async function resumeCard(id) {
   if ($("setup").classList.contains("hidden")) return;  // already at a table
   const v = data.view, me = v.seats[0], card = $("resume-card");
   const live = v.hand > 0 && !v.result && v.street !== "over";
-  const where = v.hand === 0 ? "No hands dealt yet" : live ? `Hand ${v.hand} is in progress` : `${v.hand} hand${v.hand === 1 ? "" : "s"} played`;
+  const played = data.hands_played ?? v.hand;  // a table restored from storage shows hand 0 until the next deal
+  const where = live ? `Hand ${v.hand} is in progress` : played === 0 ? "No hands dealt yet" : `${played} hand${played === 1 ? "" : "s"} played`;
   const go = el("button", "primary", "Continue your table"), drop = el("button", "quiet-link", "Start a new table instead");
   go.type = "button"; drop.type = "button";
   go.onclick = () => startGame(data).catch((err) => toast(err.message));

@@ -462,7 +462,8 @@ def _state(sid: str, s: Session, **extra) -> dict:
             "coach_pending": [kind for kind, n in (("hint", len(s.decisions)), ("review", len(s.decisions) - 1))
                               if f"{kind}:{n}" in s.tasks and (kind == "review" or s.table.actor == HUMAN)],
             "inbox": s.inbox, "new_badges": _new_badges(s),
-            "filming": list(s.film_hands) if s.film_hands else None, **extra}
+            "filming": list(s.film_hands) if s.film_hands else None,
+            "hands_played": len(s.table.history), **extra}
 
 
 def _new_badges(s: Session) -> list[dict]:
