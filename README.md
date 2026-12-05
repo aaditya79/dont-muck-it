@@ -13,7 +13,7 @@ IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 
 A hint on the live site: code's best move and the bars appear at once, the coach's checked explanation follows (the wait is shown sped up 4×), then the move is played.
 
-![Hint mode on a close preflop spot with ace-king suited: the Best move pill (Raise to 4 BB), a bar for each legal move and the price meter ("Your share if you call: 51.9% ≥ need 16.7% to call") appear at once; skeleton lines and a "sped up 4×" label show the coach working; then a quick answer arrives with two checked claims, "Raising to 4 BB has an expected value of 2.51 BB" (actions.ev_bb) and "You win 51.9% at showdown against their range" (spot.equity_pct), and the player raises to 4 BB.](docs/media/hint.gif)
+![Hint mode on a close preflop spot with queen-five suited on the button: the Best move pill (Raise to 2 BB), a bar for each legal move and the price meter ("Close: players still to act · your share if you call 46.5% vs need 38.4%") appear at once; skeleton lines and a "sped up 4×" label show the coach working; then a quick answer arrives with checked claims including "Raising to 2 BB gains 0.42 BB compared with folding" (actions.ev_bb) and "You win 35.1% at showdown against their range" (spot.equity_pct); the player raises to 2 BB, the 2 BB bet sits above their cards, and the bots fold.](docs/media/hint.gif)
 
 ## See it work
 
@@ -122,70 +122,51 @@ scripted model and has not been checked against the real one.
 
 ## Evals
 
-All numbers below are from Dec 2, 2026. Each run has its own folder under `evals/results/` with
-every record, a summary and a report. A run's name ends with the commit of the code that produced
-it (`20261202-173558-9df1d43` ran on commit `9df1d43`), and every number below names its run.
+Each run has its own folder under `evals/results/` with every record, a summary and a report. A run's
+name ends with the commit of the code that produced it, and every number below names its run.
 
-Not re-evaluated: commit `811056d` changed the coach's prompt wording only (say "you", never "we";
-no table or column names inside a sentence) and strips citations from the text shown on the page.
-The guard and the solver are unchanged since `506b5e7`. No eval was rerun after `811056d`, so the
-numbers below describe the prompts as they were at each run's commit.
+**Full system at the deployed commit** (`a4659d9`, Dec 5, 2026), 3 runs per spot, routed as shipped:
+clear spots go to gemini-3.5-flash-lite, close spots to gemini-3.5-flash at low reasoning effort (after
+20 s a close spot gets a quick answer from flash-lite). A run passes when the flow guard blocks nothing
+in its first draft.
 
-**Gold set**: 60 decisions where the best move wins by 1 BB or more and a second sampling seed
-agrees (`evals/gold_spots.json`), 3 runs each, in three arms.
+| Set | Run | pass@1 | pass^3 | Blocked first drafts | Wrong moves | Time: median / p90 / max | Cost |
+|---|---|---|---|---|---|---|---|
+| Gold: 60 spots | `20261205-035846-a4659d9` | 175 of 180 (97%) | 55 of 60 (92%) | 5 | 0 of 180 | 3.6 / 5.5 / 8.2 s | $0.78 |
+| Close: 10 spots | `20261205-040255-a4659d9` | 29 of 30 (97%) | 9 of 10 (90%) | 1 | 0 of 30 | 10.8 / 23.3 / 26.1 s | $0.52 |
+
+- **Gold set**: 60 decisions where the best move wins by 1 BB or more and a second sampling seed
+  agrees (`evals/gold_spots.json`); all 60 are clear spots. **Close set**: 10 spots where the top
+  two moves are close (`evals/close_spots.json`).
+- The 6 blocked first drafts: 4 cited a cell whose number the sentence doesn't state (a rank or
+  row id 3 times, an expected value of 0 BB once), 1 was uninformative ("folding gains
+  0 BB"), and 1 stated 62.6% for a cell that holds 61.1%. After the one retry, 4 passed and 2 were
+  shown with only their verified claims. No answer fell back to the code-written template.
+- Wrong moves: none. No first draft proposed a move other than code's, and the guard forces
+  code's move anyway.
+- No provider errors and no rate limits (429) in either run. On the close set, 6 of 30 answers
+  were quick answers from flash-lite.
+
+**What the tools and the guard add** (Dec 2, 2026, earlier commits, gold set, 3 runs per spot;
+not rerun since):
 
 | Arm | Run | Wrong move | Other |
 |---|---|---|---|
 | Model alone (no tools) | `20261202-162110-2e0e55e` | 110 of 180 (61%) | 45% of answers state numbers with no source |
 | Model with the SQL tool, no guard (flash) | `20261202-173957-9df1d43` | 0 of 180 (2 of 180 in the earlier run `20261202-162110-2e0e55e`) | 9 of 679 claims would be blocked |
 | Model with the SQL tool, no guard (flash-lite) | `20261202-183243-7036acf` | 0 of 180 | 2 of 501 claims would be blocked |
-| Full system | `20261202-173558-9df1d43` | 0 of 180 by construction (the guard forces the move) | see below |
 
-What the guard had to do in the full system (run `20261202-173558-9df1d43`, flash-lite on these clear spots):
+- Hand check of the no-guard arm on flash (`20261202-173957-9df1d43`): all 9 blocked claims were
+  true sentences citing the right cell; 6 were blocked by too strict a wording rule and 3 by design
+  (two "folding gains 0 BB", one number from another row). So with the SQL tool flash rarely
+  states a wrong number; the guard's measurable work is forcing the move, refusing hidden cards,
+  and catching flash-lite's slips.
+- Close spots run at low effort because medium passed fewer first drafts and took three times as
+  long: 23 of 30 at 25.8 s median (`20261202-181255-506b5e7`) against 29 of 30 at 8.8 s
+  (`20261202-183632-7036acf`).
 
-- First draft passed in 171 of 180 runs (pass@1 95%); all three runs passed on 52 of 60 spots (pass^3 87%).
-- First draft blocked in 9 of 180 (5%): invented number 4, wrong column 4, uninformative 2, wrong move 1.
-- After the one retry: 5 passed, 4 were shown with only their verified claims, 0 templates.
-
-How the guard got there, and what it is worth:
-
-- An earlier run the same day (`20261202-171412-ee979f2`) passed only 43% of first drafts. Its
-  stored sentences showed the guard was wrong, not the coach: 73 of 78 wrong-column blocks were
-  true price sentences ("the pot odds require 25% equity to call"), and 47 of 49 invented numbers
-  were the 3 BB all-in margin copied from the headline. The guard now reads the price of a call
-  apart from the player's own equity, and rule constants are rows of a `rules` table.
-- Hand check of the no-guard arm on flash (`20261202-173957-9df1d43`, checked with the guard as of `9df1d43`): all 9 blocked claims were true
-  sentences citing the right cell; 6 were blocked by too strict a wording rule and 3 by design
-  (two "folding gains 0 BB", one number from another row). Of 20 random passed claims, none
-  should have been blocked. So with the SQL tool flash rarely states a wrong number; in these
-  runs the guard's measurable work is forcing the move, refusing hidden cards, and catching
-  flash-lite's slips in the full system.
-- The same arm on flash-lite (`20261202-183243-7036acf`, checked with the frozen guard of
-  `506b5e7`) is the like-for-like comparison with the full system, which also ran these spots on
-  flash-lite: 0 wrong moves in 180, and 2 of 501 claims blocked, both true sentences that did not
-  state the number of the cell they cited.
-
-**Close set**: 10 spots where the top two moves are close, 3 runs each, full system, on flash.
-
-| Reasoning effort | Run | First draft passed | pass^3 | Templates | Median time | Cost |
-|---|---|---|---|---|---|---|
-| medium | `20261202-181255-506b5e7` | 23 of 30 (77%) | 6 of 10 | 1 | 25.8 s | $1.66 |
-| low | `20261202-183632-7036acf` | 29 of 30 (97%) | 9 of 10 | 0 | 8.8 s | $0.59 |
-
-Low effort passed more first drafts and took a third of the time, so close spots run at low
-effort since `811056d` (`CLOSE_EFFORT` in `coach.py`). At medium, six of the seven blocks were the
-"folding gains 0 BB" rule firing where the best move was a call and the coach compared it with
-folding. Clear spots on flash-lite take 3.5 s at the median (`20261202-173558-9df1d43`).
-
-Models: the model-alone arm and the first no-guard arm run on gemini-3.5-flash with no reasoning
-effort set; the second no-guard arm runs on gemini-3.5-flash-lite. The full system routes by how
-close the spot is: all 60 gold spots are clear and went to gemini-3.5-flash-lite, and all 10
-close spots went to gemini-3.5-flash.
-
-Hand check of the 9 blocked first drafts in the full-system gold run (`20261202-173558-9df1d43`): 1 was a wrong move
-(raise to 3 BB where all in was best), 3 were true sentences that did not state the number of
-the cell they cited, 2 were "folding gains 0 BB", and 3 were true sentences blocked on wording
-(two of those wordings pass since `506b5e7`). No draft stated a false number.
+Earlier full-system runs, kept for the record: `20261202-173558-9df1d43`, `20261202-181255-506b5e7`,
+`20261202-183632-7036acf`, `20261204-011102-fc75821` and `20261204-011559-fc75821`.
 
 **Scout**, `evals/results/scout-20261202-170102-842226c.txt`: 20 mystery tables, 75 bots of known
 style. The Scout names the right style for 57% of bots after 16 hands and 73% after 40 (guessing
