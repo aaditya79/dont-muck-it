@@ -373,6 +373,7 @@ def _maybe_film(s: Session) -> None:
             s.film_hands = None
         s.film_retried = False
 
+    s.film_hands = (first, last)  # set before the task starts, so the response that ends this hand already says so
     s.filming = asyncio.create_task(run())
 
 

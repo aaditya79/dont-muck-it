@@ -755,9 +755,9 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
       <fieldset>
         <legend>Opponents</legend>
         <div class="stepper">
-          <button type="button" id="fewer" aria-label="One fewer opponent">−</button>
+          <button type="button" id="fewer" aria-label="One fewer opponent" disabled>−</button>
           <output id="count-out" aria-live="polite" aria-label="Number of opponents">1</output>
-          <button type="button" id="more" aria-label="One more opponent">+</button>
+          <button type="button" id="more" aria-label="One more opponent" disabled>+</button>
           <span class="hint-text">1 to 5 bots</span>
         </div>
       </fieldset>
@@ -768,7 +768,7 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
       </fieldset>
 
       <fieldset>
-        <label class="check"><input type="checkbox" id="mystery">
+        <label class="check"><input type="checkbox" id="mystery" disabled>
           <span>Hide their styles<br><span class="hint-text">Bots get seat numbers instead of names, and you work out how they play.</span></span></label>
       </fieldset>
 
@@ -876,7 +876,7 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
         <input id="ask-input" maxlength="300" autocomplete="off" placeholder="Ask about this session" aria-label="Question for the coach">
         <button class="ghost" type="submit">Ask</button>
       </form>
-      <p class="ask-time">Answers usually take 5 to 15 s.</p>
+      <p class="ask-time">Answers usually take 5 to 15 s, up to a minute when the model is busy.</p>
       <div class="suggest" id="suggest"></div>
     </div>
     <div class="tabpanel coach hidden" id="tab-log" role="tabpanel" aria-labelledby="t-log"><div class="log" id="log"></div></div>
@@ -917,7 +917,7 @@ const WAITS = {
   clear: { say: "The coach is explaining why", usual: "about 4 s", slow: 6 },
   close: { say: "This one's close, so the coach thinks harder", usual: "about 10 s", slow: 15 },
   review: { say: "Grading your move", usual: "about 10 s", slow: 22 },
-  ask: { say: "The coach is looking it up", usual: "5 to 15 s", slow: 20 },
+  ask: { say: "The coach is looking it up", usual: "5 to 15 s, up to a minute when the model is busy", slow: 20 },
 };
 const FILM_LINE = "Posted to your inbox in about 30 s, in the background. Keep playing.";
 let STYLES = [], sid = null, mode = "hint", view = null, busy = false, said = {}, reads = {};
@@ -967,12 +967,30 @@ function badgeToast(list) {
   t.classList.remove("hidden");
   clearTimeout(badgeToast.h); badgeToast.h = setTimeout(() => t.classList.add("hidden"), 4500);
 }
+// After "Posted to your inbox in about 30 s": look at the inbox at about 40 s, and again at about 90 s if nothing new
+// has come, so the count goes up even if the player has stopped playing. No coach call: it only reads the inbox.
+const INBOX_LOOKS = [40000, 90000];
+function lookForFilm(sidNow, before) {
+  clearTimeout(lookForFilm.h);
+  const at = (i) => {
+    lookForFilm.h = setTimeout(async () => {
+      if (sid !== sidNow) return;  // another table by now
+      let count = before;
+      try { count = (await api(`/api/table/${sidNow}/inbox`)).length; setInbox(count); } catch (e) { /* the next look or move will tell */ }
+      if (count <= before && i + 1 < INBOX_LOOKS.length) at(i + 1);
+    }, INBOX_LOOKS[i] - (i ? INBOX_LOOKS[i - 1] : 0));
+  };
+  at(0);
+}
 // Film studies are written in the background every few hands and land in the inbox. While one is being written the
 // inbox button says so, and the page looks again every 10 s, so the count goes up even if the player stops playing.
 let filmFor = null, filmLook = null;
 function filming(hands) {
   const key = hands ? hands.join("-") : null;
-  if (key && key !== filmFor) toast(`Film study of hands ${hands[0]} to ${hands[1]} is being written. ${FILM_LINE}`);
+  if (key && key !== filmFor) {
+    toast(`Film study of hands ${hands[0]} to ${hands[1]} is being written. ${FILM_LINE}`);
+    lookForFilm(sid, +($("inbox-count").textContent || 0));
+  }
   filmFor = key;
   $("open-inbox").classList.toggle("writing", !!key);
   clearTimeout(filmLook);
@@ -1108,6 +1126,7 @@ function sayAtEnd(result) {  // one bot reacts to how the hand ended
 /* ---------- setup ---------- */
 let seatCount = 1;
 function renderOpponents() {
+  if (!STYLES.length) return;  // the styles haven't loaded yet (the controls stay disabled until they have)
   const box = $("opponents"), hidden = $("mystery").checked;
   const prev = [...box.querySelectorAll("select")].map((s) => s.value);
   box.replaceChildren();
@@ -1278,17 +1297,43 @@ function fitStrip(strip, wrap) {
   };
   while (strip.children.length && hits()) strip.firstElementChild.remove();
 }
-// Your own bet: the spot on the ellipse that suits the bots lands on your cards, so it goes in the gap between the top
-// of your cards and the board (or the pot under it), close to your cards, with clear space on both sides.
-function placeMyBet(wrap) {
-  const bet = wrap.querySelector(".bet.mine"), hero = wrap.querySelector(".seat.hero");
-  if (!bet || !hero) return;
-  const cards = hero.querySelector(".cards"), mine = cards && cards.childElementCount ? cards : hero.querySelector(".plate");
-  const below = mine.getBoundingClientRect().top, w = wrap.getBoundingClientRect(), h = bet.getBoundingClientRect().height;
-  const above = Math.max(...[$("board"), $("pot")].filter((e) => e.childElementCount).map((e) => e.getBoundingClientRect().bottom), w.top);
-  const room = 10, x = hero.getBoundingClientRect();
-  const y = below - above >= h + 2 * room ? below - room - h / 2 : (above + below) / 2;  // a tight phone: the middle of the gap
-  bet.style.left = (x.left + x.width / 2 - w.left) + "px"; bet.style.top = (y - w.top) + "px";
+// Every bet marker: the same clear gap from its own seat (plate, cards, avatar, move tag and dealer button), at every
+// width. It goes toward the middle of the table (yours: straight up, between your cards and the board); if that spot
+// would touch the board, the pot, another seat or a bet already placed (a phone's top seat sits right above the board),
+// it tries the sides, then above or below the seat, and takes the nearest free spot within 40 px of the standard one.
+// Yours is placed first.
+function placeBets(wrap) {
+  const w = wrap.getBoundingClientRect(), mid = { x: w.left + w.width / 2, y: w.top + w.height / 2 }, gap = 10;
+  const union = (rs) => rs.filter((r) => r.width).reduce((a, r) => ({ left: Math.min(a.left, r.left), right: Math.max(a.right, r.right), top: Math.min(a.top, r.top), bottom: Math.max(a.bottom, r.bottom) }));
+  const seatBox = (seat) => union([...seat.querySelectorAll(".plate, .cards, .avatar, .tag, .dealer")].map((e) => e.getBoundingClientRect()));
+  const seats = [...wrap.querySelectorAll(".seat")].map((e) => ({ seat: e.dataset.seat, box: seatBox(e) }));
+  const centre = [$("board"), $("pot")].filter((e) => e.childElementCount).map((e) => e.getBoundingClientRect()), taken = [];
+  const hit = (a, b) => a.left < b.right + 4 && a.right > b.left - 4 && a.top < b.bottom + 4 && a.bottom > b.top - 4;
+  [...wrap.querySelectorAll(".bet.mine"), ...wrap.querySelectorAll(".bet:not(.mine)")].forEach((bet) => {
+    const mine = seats.find((x) => x.seat === bet.dataset.seat);
+    if (!mine) return;
+    const box = mine.box, c = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+    const r = bet.getBoundingClientRect(), hw = r.width / 2, hh = r.height / 2;
+    const rect = (x, y) => ({ left: x - hw, right: x + hw, top: y - hh, bottom: y + hh });
+    const clear = (x, y) => x - hw >= box.right + gap || x + hw <= box.left - gap || y - hh >= box.bottom + gap || y + hh <= box.top - gap;
+    const len = Math.hypot(mid.x - c.x, mid.y - c.y) || 1, side = mid.x >= c.x ? 1 : -1, down = mid.y >= c.y ? 1 : -1;
+    const inward = bet.classList.contains("mine") ? [0, -1] : [(mid.x - c.x) / len, (mid.y - c.y) / len];
+    const fits = (x, y) => { const b = rect(x, y); return b.left >= w.left && b.right <= w.right && b.top >= w.top && b.bottom <= w.bottom && !centre.some((o) => hit(o, b)) && !seats.some((o) => o !== mine && hit(o.box, b)); };
+    const free = (x, y) => fits(x, y) && !taken.some((o) => hit(o, rect(x, y)));
+    // along each direction: the first spot clear of its own seat, then on out to the first spot that touches nothing
+    const spots = [inward, [side, 0], [0, down], [-side, 0], [0, -down]].map(([dx, dy]) => {
+      let t = 0;
+      while (t < 2000 && !clear(c.x + dx * t, c.y + dy * t)) t += 1;
+      const first = { x: c.x + dx * t, y: c.y + dy * t, t };
+      for (const end = t + 40; t <= end; t += 2)  // a little further out at most: far from its seat, a bet reads as someone else's if (free(c.x + dx * t, c.y + dy * t)) return { x: c.x + dx * t, y: c.y + dy * t, t, first };
+      return { first };
+    });
+    // nothing free: the nearest spot at the standard gap that touches no seat, board or pot (two big stacks may touch)
+    const ok = spots.filter((p) => p.x != null), at = ok.length ? ok.reduce((m, p) => (p.t < m.t ? p : m))
+      : (spots.map((p) => p.first).find((p) => fits(p.x, p.y)) || spots[0].first);
+    bet.style.left = (at.x - w.left) + "px"; bet.style.top = (at.y - w.top) + "px";
+    taken.push(rect(at.x, at.y));
+  });
 }
 // A stack that grows with the amount: 1 chip for a blind, up to two columns of 8 for a big pot.
 function chipStack(chips) {
@@ -1395,7 +1440,7 @@ function render() {
       // On a phone the cards fill the middle, so a side seat's bet sits just under its plate.
       const b = !upright ? seatSpot(i, n, 31, 24)  // between the seat and the (wider) board
         : { x: p.x + (50 - p.x) * 0.2, y: p.y + (p.y < 25 ? (Math.abs(p.x - 50) < 10 ? 21 : 14) : p.y > 75 ? -17 : 12) };  // a side seat's bet stays above the board
-      const bet = el("div", "bet" + (s.seat === 0 ? " mine" : "")); bet.style.left = b.x + "%"; bet.style.top = b.y + "%";
+      const bet = el("div", "bet" + (s.seat === 0 ? " mine" : "")); bet.dataset.seat = s.seat; bet.style.left = b.x + "%"; bet.style.top = b.y + "%";
       bet.append(chipStack(s.bet), u(bb(s.bet))); wrap.append(bet);
     }
   });
@@ -1432,7 +1477,7 @@ function render() {
     return el("li", "m " + m.kind, `${who} ${m.verb.toLowerCase()}${m.amount ? " " + bb(m.amount) : ""}${m.all_in ? " · all in" : ""}`);
   }));
   wrap.dataset.seats = view.seats.length;  // the table's size follows the number of seats
-  placeMyBet(wrap);
+  placeBets(wrap);
   fitStrip(strip, wrap);
   fromDeck();
   const banner = $("result");
@@ -2515,7 +2560,8 @@ $("stats").addEventListener("close", () => tip());
 /* ---------- boot ---------- */
 (async () => {
   STYLES = await api("/api/styles");
-  renderOpponents();
+  renderOpponents();  // also enables − and +
+  $("mystery").disabled = false;
   const saved = localStorage.getItem("dmi_session");
   if (saved) $("restore-id").value = saved;
   if (innerWidth <= 900) $("restore-id").placeholder = "Session ID";

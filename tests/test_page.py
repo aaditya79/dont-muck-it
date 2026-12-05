@@ -197,3 +197,74 @@ console.log(JSON.stringify({ during, after: shown }));"""
     out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     assert json.loads(out.stdout.strip().splitlines()[-1]) == {"during": [], "after": ["ask"]}
+
+
+def test_setup_clicks_before_the_bot_styles_load_cannot_throw():
+    """A fast click on + or Hide their styles, before /api/styles has answered: the controls start disabled, and the
+    handlers do nothing until the styles are there (they used to throw on STYLES[NaN].key)."""
+    page = PAGE.read_text()
+    for control in ('id="fewer"', 'id="more"', 'id="mystery"'):
+        tag = page[page.rindex("<", 0, page.index(control)):page.index(">", page.index(control))]
+        assert " disabled" in tag, tag
+    start = page.index('$("fewer").onclick = ')
+    handlers = page[start:page.index('$("mystery").onchange = renderOpponents;', start) + 41]
+    harness = r"""
+const nodes = {};
+const $ = (id) => nodes[id] || (nodes[id] = { id, checked: false, disabled: true, textContent: "", children: [],
+  querySelectorAll: () => [], replaceChildren() {}, append() {}, addEventListener() {} });
+const matchMedia = () => ({ matches: false, addEventListener() {} });
+let STYLES = [], seatCount = 1;
+""" + _function(page, "function renderOpponents(") + "\n" + handlers + r"""
+$("more").onclick(); $("mystery").checked = true; $("mystery").onchange(); $("fewer").onclick();
+console.log(JSON.stringify({ ok: true, seatCount }));"""
+    out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == {"ok": True, "seatCount": 1}
+
+
+def _run_inbox(script: str) -> dict:
+    """lookForFilm as it ships, with a fake clock and an inbox endpoint the test fills."""
+    page = PAGE.read_text()
+    code = re.search(r"const INBOX_LOOKS = .*\n", page).group(0) + _function(page, "function lookForFilm(")
+    harness = r"""
+let sid = "s1", notes = [], shown = [], looks = [], timers = [], now = 0;
+const setTimeout = (f, ms) => { timers.push({ at: now + ms, f }); return timers.length; };
+const clearTimeout = () => {};
+const api = async (path) => { looks.push([now, path]); return notes; };
+const setInbox = (n) => shown.push(n);
+async function tick(ms) {  // run every timer due within the next ms, in order
+  const end = now + ms;
+  for (;;) {
+    timers.sort((a, b) => a.at - b.at);
+    const t = timers[0];
+    if (!t || t.at > end) break;
+    timers.shift(); now = t.at; await t.f();
+  }
+  now = end;
+}
+""" + code + "\n(async () => {\n" + script + "\n})();"
+    out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def test_the_inbox_is_looked_at_40_and_90_seconds_after_a_film_study_is_announced():
+    r = _run_inbox("""
+lookForFilm("s1", 0);
+await tick(39000); const early = looks.length;
+await tick(2000);                                   // 41 s: the first look finds nothing yet
+notes = [{ id: "n1" }];
+await tick(60000);                                  // 101 s: the second look finds the study
+await tick(600000);                                 // and then no more looks
+console.log(JSON.stringify({ early, looks, shown }));""")
+    assert r == {"early": 0, "looks": [[40000, "/api/table/s1/inbox"], [90000, "/api/table/s1/inbox"]], "shown": [0, 1]}
+
+
+def test_a_study_found_at_40_seconds_ends_the_looking_and_another_table_stops_it():
+    r = _run_inbox("""
+notes = [{ id: "n1" }]; lookForFilm("s1", 0);
+await tick(600000); const found = { looks: looks.length, shown: [...shown] };
+looks = []; notes = []; lookForFilm("s1", 0); sid = "s2";   // the player moved to another table
+await tick(600000);
+console.log(JSON.stringify({ found, after: looks.length }));""")
+    assert r == {"found": {"looks": 1, "shown": [1]}, "after": 0}

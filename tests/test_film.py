@@ -165,3 +165,19 @@ def test_a_study_shows_while_it_runs_and_a_failed_one_is_tried_once_more(monkeyp
         play(client, sid, server.FILM_EVERY)
         wait(lambda: s.filming.done())
         assert len(calls) == 3 and calls[-1] == (14, 25)      # the next stretch still runs; no endless retries of the old one
+
+
+def test_the_move_that_ends_the_stretch_already_says_a_study_is_coming(monkeypatch):
+    """The page shows "Posted to your inbox in about 30 s" and starts looking at the inbox only when a response says
+    a study is being written. The response to the move that ends hand 12 must say so (it used to say null, because
+    the background task had not started yet)."""
+    async def film_study(*a, **k):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(coach, "film_study", film_study)
+    monkeypatch.setattr(coach, "advise", lambda *a, **k: asyncio.sleep(3600))
+    with TestClient(server.app) as client:
+        sid = client.post("/api/table", json={"bots": ["station", "tight"], "mode": "review"}).json()["session_id"]
+        play(client, sid, server.FILM_EVERY - 1)
+        last = play(client, sid, 1)
+        assert last["filming"] == [1, server.FILM_EVERY]
