@@ -150,3 +150,50 @@ def test_the_meter_never_shows_in_review_even_with_a_best_move_on_hand():
 mode = "review"; renderMath();
 console.log(JSON.stringify({ shown: meterShown() }));""")
     assert r == {"shown": False}
+
+
+# ---- the price row and the arrow keys --------------------------------------------------------
+
+def test_the_price_row_says_what_a_call_costs():
+    """Where the meter isn't shown (Review mode), the price of a call reads as a cost, not as a share you win."""
+    page = PAGE.read_text()
+    harness = r"""
+const nodes = {};
+const node = (id) => nodes[id] || (nodes[id] = { id, className: "", title: "", style: {}, kids: [], set: new Set(),
+  classList: { toggle(c, on) { on ? nodes[id].set.add(c) : nodes[id].set.delete(c); } },
+  replaceChildren(...k) { this.kids = k; }, append() {}, setAttribute() {} });
+const $ = (id) => node(id);
+const el = (tag, cls, text) => ({ tag, text, kids: [], style: {}, append(...k) { this.kids.push(...k); }, setAttribute() {} });
+const bb = (x) => x / 100 + " BB";
+let mode = "review", turnBest = null, replay = null;
+let view = { pot: 350, legal: { to_call: 150 }, seats: [{ stack: 9700 }] };
+""" + _function(page, "function renderMath(") + r"""
+renderMath();
+console.log(JSON.stringify(nodes.math.kids.map((d) => d.kids.map((x) => x.text))));"""
+    out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    rows = json.loads(out.stdout.strip().splitlines()[-1])
+    assert ["A call costs", "30% of the final pot"] in rows  # 1.5 BB into a final pot of 3.5 + 1.5 BB
+    assert "share" not in json.dumps(rows).lower()
+
+
+def test_arrow_keys_step_the_replay_and_leave_the_side_panel_tabs_alone():
+    page = PAGE.read_text()
+    start = page.rindex('document.querySelectorAll(".tabs button").forEach(', 0,
+                       page.index("b.onclick = () => showTab(b.dataset.tab);"))  # the loop that wires the tabs
+    tabs = page[start:page.index("\n});\n", start) + 5]
+    harness = r"""
+const shown = [];
+const buttons = ["coach", "ask", "log"].map((tab) => ({ dataset: { tab }, focus() {} }));
+const document = { querySelectorAll: () => buttons };
+const showTab = (t) => shown.push(t);
+let replay = { number: 3 };
+""" + tabs + r"""
+buttons[0].onkeydown({ key: "ArrowRight" });   // a replay is open: the tab stays
+const during = [...shown];
+replay = null;
+buttons[0].onkeydown({ key: "ArrowRight" });   // no replay: arrow keys move between tabs as before
+console.log(JSON.stringify({ during, after: shown }));"""
+    out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == {"during": [], "after": ["ask"]}

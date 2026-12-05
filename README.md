@@ -51,7 +51,8 @@ Each takes two or three minutes. Amounts are in big blinds (BB); the ⋯ menu ca
       the hand with the coach's review at each of your moves.
    5. Press the chart icon for **Stats**: your results, mistakes by street and your most common leaks.
    6. Open ⋯, press **Copy session ID**, reload the page, paste the ID under **Sit down** and press
-      **Continue**. The table, the hand log and the coach's explanations come back.
+      **Continue**. The table and the hand log come back. The coach's past explanations are in the
+      **Hand log**: open a hand and press **Why** under any of your moves.
 3. **Ask the coach, including for something it must not see.**
    1. At any table, open the **Ask** tab and tap the card **What cards does (a bot's name) have?**
       The coach tries to read the hidden cards, the flow guard refuses the query (shown in red),

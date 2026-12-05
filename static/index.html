@@ -1240,6 +1240,7 @@ document.querySelectorAll(".tabs button").forEach((b) => {
   b.onclick = () => showTab(b.dataset.tab);
   b.onkeydown = (e) => {  // arrow keys move between tabs
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    if (replay) return;  // during a replay the arrow keys step the hand (the document handler), not the tabs
     const all = [...document.querySelectorAll(".tabs button")], next = all[(all.indexOf(b) + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
     showTab(next.dataset.tab); next.focus();
   };
@@ -1276,6 +1277,18 @@ function fitStrip(strip, wrap) {
     return boxes.some((b) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
   };
   while (strip.children.length && hits()) strip.firstElementChild.remove();
+}
+// Your own bet: the spot on the ellipse that suits the bots lands on your cards, so it goes in the gap between the top
+// of your cards and the board (or the pot under it), close to your cards, with clear space on both sides.
+function placeMyBet(wrap) {
+  const bet = wrap.querySelector(".bet.mine"), hero = wrap.querySelector(".seat.hero");
+  if (!bet || !hero) return;
+  const cards = hero.querySelector(".cards"), mine = cards && cards.childElementCount ? cards : hero.querySelector(".plate");
+  const below = mine.getBoundingClientRect().top, w = wrap.getBoundingClientRect(), h = bet.getBoundingClientRect().height;
+  const above = Math.max(...[$("board"), $("pot")].filter((e) => e.childElementCount).map((e) => e.getBoundingClientRect().bottom), w.top);
+  const room = 10, x = hero.getBoundingClientRect();
+  const y = below - above >= h + 2 * room ? below - room - h / 2 : (above + below) / 2;  // a tight phone: the middle of the gap
+  bet.style.left = (x.left + x.width / 2 - w.left) + "px"; bet.style.top = (y - w.top) + "px";
 }
 // A stack that grows with the amount: 1 chip for a blind, up to two columns of 8 for a big pot.
 function chipStack(chips) {
@@ -1382,7 +1395,7 @@ function render() {
       // On a phone the cards fill the middle, so a side seat's bet sits just under its plate.
       const b = !upright ? seatSpot(i, n, 31, 24)  // between the seat and the (wider) board
         : { x: p.x + (50 - p.x) * 0.2, y: p.y + (p.y < 25 ? (Math.abs(p.x - 50) < 10 ? 21 : 14) : p.y > 75 ? -17 : 12) };  // a side seat's bet stays above the board
-      const bet = el("div", "bet"); bet.style.left = b.x + "%"; bet.style.top = b.y + "%";
+      const bet = el("div", "bet" + (s.seat === 0 ? " mine" : "")); bet.style.left = b.x + "%"; bet.style.top = b.y + "%";
       bet.append(chipStack(s.bet), u(bb(s.bet))); wrap.append(bet);
     }
   });
@@ -1419,6 +1432,7 @@ function render() {
     return el("li", "m " + m.kind, `${who} ${m.verb.toLowerCase()}${m.amount ? " " + bb(m.amount) : ""}${m.all_in ? " · all in" : ""}`);
   }));
   wrap.dataset.seats = view.seats.length;  // the table's size follows the number of seats
+  placeMyBet(wrap);
   fitStrip(strip, wrap);
   fromDeck();
   const banner = $("result");
@@ -1559,7 +1573,7 @@ function renderMath() {
   }
   if (lg) {
     rows.push(["To call", lg.to_call ? bb(lg.to_call) : "nothing"]);
-    if (lg.to_call && !priced) rows.push(["Your share of the final pot", Math.round((100 * lg.to_call) / (view.pot + lg.to_call)) + "%"]);
+    if (lg.to_call && !priced) rows.push(["A call costs", Math.round((100 * lg.to_call) / (view.pot + lg.to_call)) + "% of the final pot"]);
     rows.push(["Your stack", bb(view.seats[0].stack)]);
   }
   $("math").replaceChildren(...rows.map(([k, v]) => { const d = el("div"); d.append(el("dt", "", k), el("dd", "", v)); return d; }));
