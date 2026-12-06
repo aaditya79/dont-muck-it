@@ -154,8 +154,9 @@ console.log(JSON.stringify({ shown: meterShown() }));""")
 
 # ---- the price row and the arrow keys --------------------------------------------------------
 
-def test_the_price_row_says_what_a_call_costs():
-    """Where the meter isn't shown (Review mode), the price of a call reads as a cost, not as a share you win."""
+def test_no_price_row_disagrees_with_the_coachs_pot_odds():
+    """The coach's price (pot_odds_pct) comes only with the Hint-mode meter. Without it there is no second price worked
+    out a simpler way (it said 38% where the coach said 23%): just what a call costs in BB and your stack."""
     page = PAGE.read_text()
     harness = r"""
 const nodes = {};
@@ -173,8 +174,7 @@ console.log(JSON.stringify(nodes.math.kids.map((d) => d.kids.map((x) => x.text))
     out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
     rows = json.loads(out.stdout.strip().splitlines()[-1])
-    assert ["A call costs", "30% of the final pot"] in rows  # 1.5 BB into a final pot of 3.5 + 1.5 BB
-    assert "share" not in json.dumps(rows).lower()
+    assert rows == [["To call", "1.5 BB"], ["Your stack", "97 BB"]]
 
 
 def test_arrow_keys_step_the_replay_and_leave_the_side_panel_tabs_alone():
@@ -268,3 +268,124 @@ looks = []; notes = []; lookForFilm("s1", 0); sid = "s2";   // the player moved 
 await tick(600000);
 console.log(JSON.stringify({ found, after: looks.length }));""")
     assert r == {"found": {"looks": 1, "shown": [1]}, "after": 0}
+
+
+def _node(code: str) -> dict:
+    out = subprocess.run([node, "-e", code], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def _line(page: str, start: str) -> str:
+    i = page.index(start)
+    return page[i:page.index("\n", i) + 1]
+
+
+def test_r_raises_at_the_size_shown_unless_a_question_is_being_typed():
+    page = PAGE.read_text()
+    start = page.index('document.addEventListener("keydown", (e) => {\n  if (e.metaKey')
+    handler = page[start:page.index("\n});\n", start) + 4]
+    r = _node(r"""
+let handler, clicked = [], typingNow = false, replay = null;
+const document = { addEventListener: (k, f) => (handler = f), querySelector: (sel) => (sel === "dialog[open]" ? null
+  : { disabled: false, click: () => clicked.push(sel), matches: () => false }), activeElement: null };
+const $ = () => ({ classList: { contains: () => false } });
+const typing = () => typingNow;
+""" + handler + r"""
+const key = (k) => handler({ key: k, preventDefault() {}, target: {} });
+key("r"); key("R"); typingNow = true; key("r");
+console.log(JSON.stringify({ clicked }));""")
+    assert r == {"clicked": [".act.raise", ".act.raise"]}
+
+
+def test_an_all_in_runout_shows_the_board_street_by_street_before_the_result():
+    """The server sends the last call, the whole board and the result as one step. The page plays the call, then the
+    flop, turn and river, and only then the result and the final stacks."""
+    page = PAGE.read_text()
+    r = _node(_function(page, "function runout(") + r"""
+const seat = (seat, stack, bet, cards) => ({ seat, stack, bet, cards, folded: false });
+const prev = { board: [], pot: 10300, result: null, seats: [seat(0, 0, 10000, ["5c", "4c"]), seat(1, 9700, 300, null)] };
+const end = { board: ["Tc", "2h", "Qc", "Ks", "3d"], pot: 0, result: { showdown: true, winners: [1] },
+  seats: [seat(0, 0, 0, ["5c", "4c"]), { ...seat(1, 20000, 0, ["Js", "Qs"]), made: { label: "a pair" } }] };
+const stages = runout(prev, { event: { action: "call", seat: 1, amount: 9700 }, view: end });
+const fold = runout(prev, { event: { action: "fold", seat: 1 }, view: { ...end, result: { showdown: false } } });
+console.log(JSON.stringify({ boards: stages.map((v) => v.board.length), results: stages.map((v) => v.result),
+  stacks: stages[0].seats.map((s) => s.stack), pots: stages.map((v) => v.pot), shown: stages[0].seats[1].cards,
+  made: stages.some((v) => v.seats.some((s) => s.made)), fold }));""")
+    assert r == {"boards": [0, 3, 4, 5], "results": [None] * 4, "stacks": [0, 0], "pots": [20000] * 4,
+                 "shown": ["Js", "Qs"], "made": False, "fold": None}
+
+
+def test_share_falls_back_to_copying_when_the_browser_cannot_share():
+    page = PAGE.read_text()
+    r = _node(_function(page, "async function shareOrCopy(") + r"""
+let toasts = [], copied = [];
+const toast = (m) => toasts.push(m);
+class ClipboardItem { constructor(x) { this.x = x; } }
+const location = { origin: "https://site", pathname: "/" };
+const navigator = { clipboard: { write: async () => copied.push("image"), writeText: async (t) => copied.push(t) } };
+(async () => {
+  await shareOrCopy({}, {});                                                  // desktop Chrome: no file share
+  navigator.canShare = () => true; navigator.share = async () => { throw Object.assign(new Error("x"), { name: "NotAllowedError" }); };
+  await shareOrCopy({}, {});                                                  // a share that fails
+  navigator.share = async () => { throw Object.assign(new Error("x"), { name: "AbortError" }); };
+  await shareOrCopy({}, {});                                                  // the player closed the share sheet
+  navigator.canShare = () => false; navigator.clipboard.write = async () => { throw new Error("no images"); };
+  await shareOrCopy({}, {});                                                  // no image clipboard: the link
+  console.log(JSON.stringify({ toasts, copied }));
+})();""")
+    assert r == {"toasts": ["Copied the image.", "Copied the image.", "Copied the link."], "copied": ["image", "image", "https://site/"]}
+
+
+def test_the_hand_log_header_shows_the_same_digits_as_its_text():
+    page = PAGE.read_text()
+    r = _node(_line(page, "const signedBB = ") + r"""
+console.log(JSON.stringify([200.5, -1, 1.16, 0, -150.25, 3.1].map(signedBB)));""")
+    assert r == ["+200.5 BB", "−1 BB", "+1.16 BB", "0 BB", "−150.25 BB", "+3.1 BB"]
+
+
+def test_the_winners_chips_stop_short_of_the_seat_plate():
+    page = PAGE.read_text()
+    r = _node(_line(page, "const middle = ") + _function(page, "function shortOf(") + r"""
+const plate = { left: 100, right: 260, top: 400, bottom: 460, width: 160, height: 60 };
+const ends = [{ x: 180, y: 100 }, { x: 600, y: 300 }, { x: 10, y: 430 }].map((from) => shortOf(plate, from));
+const gap = (p) => Math.hypot(Math.max(plate.left - p.x, 0, p.x - plate.right), Math.max(plate.top - p.y, 0, p.y - plate.bottom));
+console.log(JSON.stringify(ends.map((p) => Math.round(gap(p)))));""")
+    assert all(g >= 17 for g in r), r  # 18 px out from the plate's edge, on the way in from the pot
+
+
+_SETUP_DOM = r"""
+class N {
+  constructor(tag, cls = "", text = "") { Object.assign(this, { tag, className: cls, textContent: text, children: [], style: {}, attrs: {}, value: "", hidden: false }); }
+  append(...c) { c.forEach((x) => (x.parent = this)); this.children.push(...c); }
+  replaceChildren(...c) { this.children = []; this.append(...c); }
+  remove() { this.parent.children = this.parent.children.filter((x) => x !== this); }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  add(o) { (this.options = this.options || []).push(o); }
+  querySelectorAll(sel) { const all = [], walk = (n) => n.children.forEach((c) => { if (sel === "select" ? c.tag === "select" : c.className.split(" ").includes(sel.slice(1))) all.push(c); walk(c); }); walk(this); return all; }
+  get text() { return [this.textContent, ...this.children.map((c) => c.text)].join(" "); }
+}
+class Option { constructor(text, value) { this.text = text; this.value = value; } }
+const nodes = {}, $ = (id) => nodes[id] || (nodes[id] = new N("div"));
+const document = { createElement: (t) => new N(t) };
+const el = (t, c, x) => new N(t, c, x), avatar = () => new N("i", "avatar");
+const seatSpot = () => ({ x: 0, y: 0 }), matchMedia = () => ({ matches: false });
+let STYLES = [{ key: "station", label: "Calling Station", name: "Station Sam", blurb: "Calls almost everything." },
+              { key: "tight", label: "Tight", name: "Nit Nick", blurb: "Plays few hands." }], seatCount = 3;
+"""
+
+
+def test_setup_numbers_a_second_bot_in_order_and_a_mystery_row_gives_no_style_away():
+    page = PAGE.read_text()
+    r = _node(_SETUP_DOM + _function(page, "function renderOpponents(") + r"""
+renderOpponents();
+const rows = () => $("opponents").children;
+const names = rows().map((c) => c.children.find((x) => x.className === "who").textContent);
+$("mystery").checked = true; renderOpponents();
+const hidden = rows().map((c) => ({ who: c.children.find((x) => x.className === "who").textContent,
+  pickerHidden: c.children.find((x) => x.tag === "select").hidden, text: c.children.find((x) => x.className === "opp-blurb").textContent }));
+const preview = $("mini").children.map((s) => s.text).join(" ");
+console.log(JSON.stringify({ names, hidden, leaks: /calling|station|tight|calls|few hands/i.test(hidden.map((h) => h.text).join(" ") + preview) }));""")
+    assert r["names"] == ["Station Sam", "Nit Nick", "Station Sam 2"]
+    assert r["hidden"] == [{"who": f"Seat {n}", "pickerHidden": True, "text": "Style hidden"} for n in (2, 3, 4)]
+    assert r["leaks"] is False

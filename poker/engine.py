@@ -66,6 +66,18 @@ class HandRecord:
     result: dict | None = None
 
 
+def bot_names(styles: list[str], mystery: bool = False) -> list[str]:
+    """The bots' names, seat 1 on: a second bot of the same style is numbered in order ("Station Sam 2").
+    A mystery table names seats only ("Seat 2"), so the names give no style away."""
+    if mystery:
+        return [f"Seat {i + 1}" for i in range(1, len(styles) + 1)]
+    names = []
+    for i, style in enumerate(styles):
+        before = styles[:i].count(style)
+        names.append(BOT_NAMES[style] + (f" {before + 1}" if before else ""))
+    return names
+
+
 def position_names(n: int) -> list[str]:
     """Names by pokerkit index for an n-handed table."""
     if n == 2:
@@ -88,10 +100,7 @@ class Table:
         self.rng = random.Random(seed)
         self.mystery = mystery
         self.seats = [Seat("You", None)]
-        for i, style in enumerate(styles, start=1):
-            name = f"Seat {i + 1}" if mystery else BOT_NAMES[style]
-            if not mystery and sum(1 for s in styles[:i - 1] if s == style):
-                name += f" {i + 1}"
+        for name, style in zip(bot_names(styles, mystery), styles):
             self.seats.append(Seat(name, style))
         self.deal_seed = deal_seed
         self.bot_rng = self.rng  # a normal table: one generator for the deck and the bots

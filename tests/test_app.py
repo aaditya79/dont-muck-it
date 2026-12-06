@@ -288,3 +288,38 @@ def test_a_coach_that_never_answers_never_holds_up_the_game(monkeypatch):
             assert data["view"]["result"]
             hands += 1
         assert hands == 4 and bot_moves > 0 and gave_up > 0
+
+
+def test_a_player_who_goes_broke_is_topped_up_and_the_table_goes_on(client, monkeypatch):
+    """Shove every hand against a calling station until our stack is 0. The next deal tops us up to 100 BB, counts a
+    rebuy, and the hand plays like any other: the table never sticks on a broke player."""
+    monkeypatch.setenv("COACH", "off")
+    sid = client.post("/api/table", json={"bots": ["station"], "mode": "review"}).json()["session_id"]
+    broke = None
+    for _ in range(200):
+        data = client.post(f"/api/table/{sid}/deal", json={}).json()
+        while data["view"]["legal"]:
+            lg = data["view"]["legal"]
+            move = {"action": "raise", "amount": lg["max_raise_to"]} if lg.get("max_raise_to") else {"action": "call"}
+            data = client.post(f"/api/table/{sid}/act", json=move).json()
+        assert data["view"]["street"] == "over"
+        if data["view"]["seats"][0]["stack"] == 0:
+            broke = data["view"]["hand"]
+            break
+    assert broke, "never went broke in 200 shoves"
+    data = client.post(f"/api/table/{sid}/deal", json={}).json()
+    me = data["start"]["seats"][0]
+    assert data["start"]["hand"] == broke + 1 and me["rebuys"] == 1
+    assert me["stack"] + me["bet"] == 100 * 100  # 100 BB, blinds counted
+    while data["view"]["legal"]:
+        data = client.post(f"/api/table/{sid}/act", json={"action": "fold" if data["view"]["legal"]["can_fold"] else "call"}).json()
+    assert data["view"]["street"] == "over"
+    assert client.post(f"/api/table/{sid}/deal", json={}).status_code == 200
+
+
+def test_a_challenge_names_its_bots_as_the_table_does(client):
+    c = client.post("/api/challenge", json={"bots": ["station", "tight", "station"]}).json()
+    assert [b["name"] for b in c["bots"]] == ["Station Sam", "Nit Nick", "Station Sam 2"]
+    sid = client.post("/api/table", json={"bots": ["balanced"], "challenge": c["challenge_id"]}).json()["session_id"]
+    seats = client.get(f"/api/table/{sid}").json()["view"]["seats"]
+    assert [s["name"] for s in seats[1:]] == ["Station Sam", "Nit Nick", "Station Sam 2"]

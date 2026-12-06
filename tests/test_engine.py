@@ -147,3 +147,10 @@ def test_a_challenge_table_deals_the_same_cards_whatever_the_player_does():
     assert play("call") == (call, call_won)            # the same hero repeats exactly, bots included
     other = Table(["bluffer", "station", "loose"], deal_seed=100)
     assert dict(other.start_hand().hole) != fold[0][1]
+
+
+def test_a_second_bot_of_a_style_is_numbered_in_order():
+    from poker.engine import bot_names
+    assert [s.name for s in Table(["station", "tight", "station", "station"]).seats[1:]] == \
+        ["Station Sam", "Nit Nick", "Station Sam 2", "Station Sam 3"]
+    assert bot_names(["station", "station"], mystery=True) == ["Seat 2", "Seat 3"]

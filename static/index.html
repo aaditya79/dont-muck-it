@@ -622,7 +622,9 @@ div.explaining.slow .wait-line > span:first-child { color: var(--brass); }
 .bones { display: grid; gap: var(--s2); }
 .bones i { display: block; height: 34px; border-radius: var(--r-md); background: linear-gradient(90deg, #2a343c 0%, #34414b 50%, #2a343c 100%) 0 0 / 200% 100%; }
 .bones i:nth-child(2) { width: 86%; } .bones i:nth-child(3) { width: 64%; height: 18px; }
-.ask-time { margin: var(--s1) 0 0; font-size: 12px; color: var(--muted); }
+.ask-time { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+#tab-ask.asking .ask-time { display: none; }
+#tab-ask .suggest { margin-top: 12px; }
 .how-note { order: 3; margin: var(--s3) 0 0; font-size: 13px; color: var(--muted); }
 p.quick { margin: 0 0 var(--s2); font-size: 12px; color: var(--muted); }
 
@@ -739,6 +741,32 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
 @media (prefers-reduced-motion: no-preference) { .badge-note:not(.hidden) .chip { animation: chipflip .7s ease-out .15s backwards; } }
 @keyframes chipflip { from { transform: perspective(200px) rotateY(-360deg); } }
 @media (max-width: 600px) { ul.badges { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3) var(--s2); } .badge-chip > b { font-size: 13px; } }
+.bust-note { flex-basis: 100%; margin: 6px 0 0; text-align: center; font-size: 13px; color: var(--brass); }
+.chal-card .row { margin-bottom: 14px; }
+/* setup preview: at the top of its column (not centred against a tall form), and every name clear of the rail */
+@media (min-width: 901px) { .preview { align-self: start; position: sticky; top: 24px; } }
+.mini-seat.up .avatar { order: 2; }
+.mini-seat .who, .mini-seat .style { text-shadow: 0 1px 3px rgba(0,0,0,.85); }
+/* the setup's hero cards: dealt once, from above and one after another (no card crosses another), then full contrast */
+.hero-deal { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .hero-deal i { animation: hero-in .45s cubic-bezier(.2,.7,.3,1) backwards; }
+  .hero-deal i:nth-child(1) { animation-delay: 0s; } .hero-deal i:nth-child(2) { animation-delay: .12s; }
+  .hero-deal i:nth-child(3) { animation-delay: .24s; } .hero-deal i:nth-child(4) { animation-delay: .36s; } .hero-deal i:nth-child(5) { animation-delay: .48s; }
+}
+@keyframes hero-in { from { opacity: 0; translate: 0 -26px; } }
+/* narrower desktop windows (901 to 1150 px): the table column shrinks, so the plates do too and the style word goes */
+@media (min-width: 901px) and (max-width: 1150px) {
+  #game { grid-template-columns: minmax(0, 1fr) 300px; }  /* a narrower coach panel: the table gets the room */
+  .seat { width: clamp(168px, calc((100vw - 300px) * .27), 236px); }
+  .plate .style { display: none; }
+}
+/* phones: hole cards stop at the plate's top edge (never over the name) and start right of the avatar on its corner */
+@media (max-width: 900px) {
+  .seat .cards, .seat.hero .cards { margin-bottom: -4px; padding-left: 22px; }
+}
+/* desktop: your plate, its hand label and its move tag hang up to ~45 px below the table; the panel under it starts clear */
+@media (min-width: 901px) { .table-area { padding-bottom: 52px; } }
 </style>
 </head>
 <body>
@@ -1004,7 +1032,8 @@ function setInbox(count) {
 
 const bbNum = (chips) => { const v = chips / (view ? view.big_blind : 100); return Number.isInteger(v) ? String(v) : Math.round(v * 100) % 10 ? v.toFixed(2) : v.toFixed(1); };  // a split pot can leave a quarter BB: never round a stack
 const bb = (chips) => bbNum(chips) + "\u00a0BB";  // no line break between a number and BB
-const signedBB = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(Math.abs(v) >= 100 || Number.isInteger(v) ? 0 : 2).replace(/(\.\d)0$/, "$1") + " BB";
+// the same digits as the text beside it ("+200.5 BB", never "+201 BB"): whole numbers bare, else up to two decimals
+const signedBB = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(Number.isInteger(v) ? 0 : 2).replace(/(\.\d)0$/, "$1") + " BB";
 
 function toast(msg) {
   const t = $("toast"); t.textContent = msg; t.classList.remove("hidden", "earned");
@@ -1061,7 +1090,8 @@ function face(key, mood = "neutral") {
   // mouth
   s += { neutral: line(c.smirk ? "M20.500 28q4 1.600 7-1.600" : c.calm ? "M20.500 28q3.500 1.600 7 0" : "M21 28.300h6"), thinking: line("M22.500 28.600h4"),
          happy: `<path d="M19.500 27q4.500 5 9 0z" fill="#fff" stroke="${INK}" stroke-width="1.200" stroke-linejoin="round"/>`, annoyed: line("M20.500 29.600q3.500-2.600 7 0") }[mood];
-  if (c.mug) s += `<rect x="33" y="33" width="9" height="10" rx="1.500" fill="#fbfaf6" stroke="${INK}" stroke-width="1"/><path d="M42 35.500h1.500a2 2 0 0 1 0 5H42" fill="none" stroke="${INK}" stroke-width="1"/><path d="M35.500 31q-1-1.500 0-3M39 31q-1-1.500 0-3" fill="none" stroke="#fbfaf6" stroke-width="1" stroke-linecap="round" opacity=".8"/>`;
+  // Station Sam's coffee: a red mug with coffee in it, handle and steam, kept inside the circle so it reads as a cup
+  if (c.mug) s += `<path d="M37 34.200h1.400a2.300 2.300 0 0 1 0 4.600H37" fill="none" stroke="${INK}" stroke-width="2.600"/><path d="M37 34.200h1.400a2.300 2.300 0 0 1 0 4.600H37" fill="none" stroke="#d9472b" stroke-width="1.400"/><rect x="28" y="32" width="9" height="10" rx="1.500" fill="#d9472b" stroke="${INK}" stroke-width="1"/><ellipse cx="32.500" cy="33.200" rx="3.700" ry="1" fill="#3b2417"/><path d="M30.800 30.400q-1-1.500 0-3M34.200 30.400q-1-1.500 0-3" fill="none" stroke="#fbfaf6" stroke-width="1" stroke-linecap="round" opacity=".85"/>`;
   return `<svg class="face" viewBox="0 0 48 48" aria-hidden="true">${s.replace(/(\d)\.(\d)00\b/g, "$1.$2")}</svg>`;
 }
 let heroFace = CAST[localStorage.getItem("dmi_hero")] ? localStorage.getItem("dmi_hero") : "h1";
@@ -1130,17 +1160,19 @@ function renderOpponents() {
   const box = $("opponents"), hidden = $("mystery").checked;
   const prev = [...box.querySelectorAll("select")].map((s) => s.value);
   box.replaceChildren();
-  const names = [];  // a second bot of the same style gets its seat number, as at the real table ("Bluffing Bo 3")
+  const names = [];  // a second bot of the same style is numbered in order, as at the real table ("Bluffing Bo 2")
   for (let i = 0; i < seatCount; i++) {
     const card = el("div", "opp-card"), sel = document.createElement("select");
     sel.setAttribute("aria-label", `Seat ${i + 2} style`);
     STYLES.forEach((s) => sel.add(new Option(s.label, s.key)));
     sel.value = prev[i] || STYLES[(i + 4) % STYLES.length].key;
     sel.onchange = renderOpponents;
-    const st = STYLES.find((s) => s.key === sel.value);
-    names[i] = st.name + ([...box.querySelectorAll("select")].some((x) => x.value === sel.value) ? ` ${i + 2}` : "");
+    const st = STYLES.find((s) => s.key === sel.value), before = [...box.querySelectorAll("select")].filter((x) => x.value === sel.value).length;
+    names[i] = st.name + (before ? ` ${before + 1}` : "");
+    // a mystery table: styles are drawn at random when it starts, so the row shows no style at all
+    sel.hidden = hidden;
     card.append(hidden ? avatar(null, "?") : avatar(st.key, "", "neutral"), el("span", "who", hidden ? `Seat ${i + 2}` : names[i]), sel,
-      el("div", "opp-blurb", hidden ? `Plays ${st.label.toLowerCase()}, but the table won't say so.` : st.blurb));
+      el("div", "opp-blurb", hidden ? "Style hidden" : st.blurb));
     box.append(card);
   }
   $("count-out").textContent = seatCount; $("fewer").disabled = seatCount <= 1; $("more").disabled = seatCount >= 5;
@@ -1149,7 +1181,8 @@ function renderOpponents() {
   mini.querySelectorAll(".mini-seat").forEach((e) => e.remove());
   [null, ...picks].forEach((st, i) => {
     // on a phone the preview is narrow: pull the seats in so the side ones' names stay on screen
-    const p = seatSpot(i, seatCount + 1, matchMedia("(max-width: 600px)").matches ? 33 : 40, 37), seat = el("div", "mini-seat");
+    const p = seatSpot(i, seatCount + 1, matchMedia("(max-width: 600px)").matches ? 33 : 44, 42), seat = el("div", "mini-seat");  // just outside the rail
+    if (p.y < 45) seat.className += " up";  // a top seat's name goes above its face, away from the rail
     seat.style.left = p.x + "%"; seat.style.top = p.y + "%";
     if (!st) seat.append(avatar("hero", "", "happy"), el("span", "who", "You"));
     else seat.append(hidden ? avatar(null, String(i + 1)) : avatar(st.key, "", "neutral"), el("span", "who", hidden ? `Seat ${i + 1}` : names[i - 1]), el("span", "style", hidden ? "Style hidden" : st.label));
@@ -1180,10 +1213,11 @@ async function startGame(data) {
 
 $("setup-form").onsubmit = async (e) => {
   e.preventDefault();
-  const botsPicked = [...$("opponents").querySelectorAll("select")].map((s) => s.value);
+  const mystery = $("mystery").checked;  // hidden styles are drawn at random, never the ones in the (hidden) pickers
+  const botsPicked = [...$("opponents").querySelectorAll("select")].map((s) => (mystery ? STYLES[Math.floor(Math.random() * STYLES.length)].key : s.value));
   try {
     const data = await api("/api/table", { bots: botsPicked,
-      mode: document.querySelector("input[name=mode]:checked").value, mystery: $("mystery").checked,
+      mode: document.querySelector("input[name=mode]:checked").value, mystery,
       player_id: localStorage.getItem("dmi_player") || undefined });
     await startGame(data);
     await deal();
@@ -1516,14 +1550,21 @@ function muck(rects) {
   });
 }
 const betSpots = () => [...document.querySelectorAll("#table-wrap .bet .stack-chips")].map((e) => middle(e.getBoundingClientRect()));
-function slide(from, to, chips = 400) {
+function slide(from, to, chips = 400, fade = false) {
   if (CALM || !from.length || !to.length) return Promise.resolve();
   return Promise.all(from.flatMap((a) => to.map((b) => {
     const c = el("div", "chipfly"); c.append(chipStack(chips));
     c.style.left = a.x - 9 + "px"; c.style.top = a.y - 10 + "px"; document.body.append(c);
-    return c.animate([{ transform: "translate(0, 0)", opacity: 1 }, { transform: `translate(${b.x - a.x}px, ${b.y - a.y}px)`, opacity: 0.85 }],
+    const end = { transform: `translate(${b.x - a.x}px, ${b.y - a.y}px)`, opacity: fade ? 0 : 0.85 };
+    return c.animate(fade ? [{ transform: "translate(0, 0)", opacity: 1 }, { opacity: 1, offset: 0.6 }, end] : [{ transform: "translate(0, 0)", opacity: 1 }, end],
       { duration: 380, easing: "cubic-bezier(.4, 0, .2, 1)" }).finished.catch(() => {}).then(() => c.remove());
   })));
+}
+// Where the pot's chips stop on their way to a winner: short of the seat plate's edge, so they never cover the name.
+function shortOf(rect, from, gap = 18) {
+  const c = middle(rect), dx = from.x - c.x, dy = from.y - c.y, len = Math.hypot(dx, dy) || 1;
+  const k = Math.min(dx ? rect.width / 2 / Math.abs(dx) : Infinity, dy ? rect.height / 2 / Math.abs(dy) : Infinity, 1);
+  return { x: c.x + dx * k + (dx / len) * gap, y: c.y + dy * k + (dy / len) * gap };
 }
 
 function renderActions() {
@@ -1539,6 +1580,8 @@ function renderActions() {
     } else if (view.street === "over" || view.hand === 0) {
       const b = el("button", "primary next-hand", view.hand ? "Deal next hand " : "Deal "); b.append(el("kbd", "", "Enter"));
       b.onclick = deal; box.append(b);
+      // out of chips: the next deal tops every busted seat up to 100 BB, the player's too (a challenge starts each hand at 100 BB)
+      if (view.hand && !challenge && bustedNow()) box.append(el("p", "bust-note", "You're out of chips. The next hand tops you up to 100 BB."));
       if (!typing()) b.focus({ preventScroll: true });  // never take the keyboard away from a question being typed
     }
     return;
@@ -1583,7 +1626,7 @@ function glowBest() {
   if (b) { b.classList.add("suggested"); b.title = "The best move, worked out by code"; }
 }
 
-// F folds, C checks or calls, R moves to the size slider, Enter confirms the size (or deals the next hand).
+// F folds, C checks or calls, R raises (or bets) at the size shown, Enter on the slider does the same (or deals the next hand).
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || document.querySelector("dialog[open]") || $("game").classList.contains("hidden")) return;
   if (replay) {
@@ -1595,7 +1638,7 @@ document.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase(), slider = document.querySelector(".raise-box input[type=range]");
   if (key === "f") press(".act.fold");
   else if (key === "c") press(".act.call");
-  else if (key === "r" && slider) { e.preventDefault(); slider.focus(); }
+  else if (key === "r") press(".act.raise");
   else if (key === "enter" && document.activeElement === slider) press(".act.raise");
   else if (key === "enter" && !(document.activeElement && document.activeElement.matches("button, summary, a, [role=tab]"))) press(".next-hand");
 });
@@ -1618,7 +1661,8 @@ function renderMath() {
   }
   if (lg) {
     rows.push(["To call", lg.to_call ? bb(lg.to_call) : "nothing"]);
-    if (lg.to_call && !priced) rows.push(["A call costs", Math.round((100 * lg.to_call) / (view.pot + lg.to_call)) + "% of the final pot"]);
+    // No "share of the pot" line here: the price meter above shows the coach's own price (pot_odds_pct, players
+    // still to act counted), and a second number worked out a simpler way disagreed with it.
     rows.push(["Your stack", bb(view.seats[0].stack)]);
   }
   $("math").replaceChildren(...rows.map(([k, v]) => { const d = el("div"); d.append(el("dt", "", k), el("dd", "", v)); return d; }));
@@ -1911,6 +1955,7 @@ async function ask(question) {
   const btn = $("ask-form").querySelector("button");
   if (btn.disabled || !question.trim()) return;
   btn.disabled = true; showTab("ask");
+  $("tab-ask").classList.add("asking");  // the wait box says how long it takes: the line under the input steps aside
   const box = $("answers"), slot = el("div");
   box.querySelector(".ask-empty")?.remove(); $("suggest").classList.remove("hidden");
   box.append(el("p", "asked", question), slot);
@@ -1918,7 +1963,7 @@ async function ask(question) {
   box.scrollTop = 1e9;
   try { slot.replaceChildren(coachCard(await api(`/api/table/${sid}/ask`, { question }))); }
   catch (err) { slot.replaceChildren(el("p", "coach-msg quiet", err.message)); }
-  btn.disabled = false; box.scrollTop = 1e9;
+  btn.disabled = false; $("tab-ask").classList.remove("asking"); box.scrollTop = 1e9;
 }
 $("ask-form").onsubmit = (e) => { e.preventDefault(); const q = $("ask-input").value; $("ask-input").value = ""; ask(q); };
 // Before the first question the Ask tab shows what can be asked, with a bot that is really at this table.
@@ -1927,11 +1972,13 @@ function suggestions() {
   const list = [["How have I played pocket pairs this session?", "Your hands, grouped"], ["Which street costs me the most?", "Where the mistakes are"],
     ["What is my biggest leak so far?", "Your habits"], ["How much have I won or lost?", "The running total"],
     [`What cards does ${someone} have?`, "Try it: the guard refuses this one"]];
+  // a mystery table: one "Scout" question per hidden seat, from that bot's public moves
+  const scouts = view.seats.filter((s) => s.seat !== 0 && !s.style).map((s) => [`Scout ${s.name}: how has it played so far?`, "Its public moves, counted"]);
   const button = ([q, about], cls) => { const b = el("button", cls); b.type = "button"; b.append(el("b", "", q)); if (cls) b.append(el("span", "", about)); b.onclick = () => ask(q); return b; };
-  $("suggest").replaceChildren(...[list[0], list[4]].map((x) => button(x, "")));
+  $("suggest").replaceChildren(...[...scouts, list[0], list[4]].map((x) => button(x, "")));
   if ($("answers").children.length) return;
   const empty = el("div", "ask-empty"), cards = el("div", "ask-cards");
-  cards.append(...list.map((x) => button(x, "ask-card")));
+  cards.append(...[...scouts, ...list].map((x) => button(x, "ask-card")));
   empty.append(el("p", "coach-msg", "Ask about this session: your hands, your moves, and what the bots have shown. The coach answers from the session's tables. It can't see hidden cards and won't answer questions that aren't about this table."), cards);
   $("answers").append(empty); $("suggest").classList.add("hidden");
 }
@@ -2040,6 +2087,19 @@ function replayBar(box) {
 
 /* ---------- play ---------- */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// An all-in hand comes from the server as one step: the last call, every card still to come and the result. Shown in
+// stages instead: the call goes in and the hands are turned over, then the board a street at a time, and only then the
+// result and the final stacks.
+function runout(prev, st) {
+  const ev = st.event, end = st.view;
+  if (!end.result || !end.result.showdown || end.board.length <= prev.board.length || !["call", "check"].includes(ev.action)) return null;
+  const added = ev.action === "call" ? ev.amount || 0 : 0;
+  const seats = prev.seats.map((x, k) => ({ ...x, stack: x.seat === ev.seat ? x.stack - added : x.stack, bet: 0, cards: end.seats[k].cards, made: undefined }));
+  const base = { ...end, result: null, pot: prev.pot + added, seats };
+  const sizes = [prev.board.length, ...[3, 4, 5].filter((n) => n > prev.board.length && n <= end.board.length)];
+  return sizes.map((n) => ({ ...base, board: end.board.slice(0, n) }));
+}
+const RUNOUT_MS = 900;
 async function playSteps(steps, first = {}) {
   for (const [i, st] of steps.entries()) {
     const streetOver = st.view.board.length > view.board.length, handOver = !!st.view.result && !view.result;
@@ -2055,22 +2115,36 @@ async function playSteps(steps, first = {}) {
         amount: ev.action === "bet" || ev.action === "raise" ? ev.amount : 0 };
     }
     const folding = ev.action === "fold" ? cardsOf(ev.seat) : [];
+    const stages = handOver ? runout(view, st) : null;
+    if (stages) {
+      for (const [k, v] of stages.entries()) {
+        view = v; if (k) blip("card");
+        if (!k && botMove) say(ev.seat, ev.action);
+        render();
+        if (!k) { await slide(bets.splice(0), [middle($("pot").getBoundingClientRect())]); }
+        await sleep(CALM ? STEP_MS : RUNOUT_MS);
+      }
+    }
     view = st.view; logStep(ev, view.board, i === 0 ? first : {});
-    if (botMove) say(ev.seat, ev.action === "bet" ? "raise" : ev.action);
+    if (botMove && !stages) say(ev.seat, ev.action === "bet" ? "raise" : ev.action);
     if (handOver) sayAtEnd(view.result);
     render(); muck(folding);
     const pot = middle($("pot").getBoundingClientRect());
     await slide(bets, [pot]);
-    if (handOver) { blip("chip"); await slide([pot], [...document.querySelectorAll(".seat.winner .plate")].map((p) => middle(p.getBoundingClientRect())), view.pot || 400); }
+    if (handOver) { blip("chip"); await slide([pot], [...document.querySelectorAll(".seat.winner .plate")].map((p) => shortOf(p.getBoundingClientRect(), pot)), view.pot || 400, true); }
     await sleep(botMove && !CALM ? 250 : STEP_MS);
   }
 }
 
+const bustedNow = () => view.seats[0].stack < (view.big_blind || 100);
 async function deal() {
-  if (busy || replay) return; busy = true; turnBest = null; render();
+  if (busy || replay) return; busy = true; turnBest = null;
+  const topUp = view && view.hand && !challenge && bustedNow();
+  render();
   try {
     coachIdle();
     const data = await api(`/api/table/${sid}/deal`, {}); setReads(data);
+    if (topUp) toast(`You were out of chips: topped up to ${bb(data.start.seats[0].stack)}.`);
     const hint = data.best ? askCoach("hint", data.n) : null;  // already running on the server
     said = {}; lastBoard = 0; faceUp = new Set(); view = data.start; challengeChip();
     openHand(view.hand, view.seats[0].position, view.seats[0].cards);
@@ -2091,7 +2165,9 @@ async function outOfStep(err) {
 }
 
 async function act(action, amount) {
-  if (busy || replay) return; busy = true; turnBest = null; render();
+  if (busy || replay) return; busy = true; turnBest = null;
+  if (!$("bbtip").classList.contains("hidden")) { localStorage.setItem("dmi_bb_tip", "1"); showBBTip(); }  // the first move has been made: the BB note has done its job
+  render();
   const n = turnN;  // the number of the decision being made now
   try {
     const data = await api(`/api/table/${sid}/act`, { action, amount }); setReads(data);
@@ -2109,6 +2185,9 @@ async function act(action, amount) {
   busy = false; render();
 }
 addEventListener("resize", () => view && !busy && render());
+// The table is sized by the height it has, so it also shrinks when the panel under it grows (the price meter arriving,
+// a note going): bet markers are placed in pixels, so they are placed again whenever the table changes size.
+new ResizeObserver(() => view && placeBets($("table-wrap"))).observe($("table-wrap"));
 
 
 /* ---------- challenge a friend ---------- */
@@ -2454,13 +2533,25 @@ async function openShare(d, board) {
   const save = el("a", "primary share-save", "Save image"); save.href = url; save.download = "dont-muck-it.png";
   const row = el("div", "row"); row.append(save);
   const file = new File([blob], "dont-muck-it.png", { type: "image/png" });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    const go = el("button", "ghost", "Share…"); go.type = "button";
-    go.onclick = () => navigator.share({ files: [file], title: "Don't Muck It" }).catch(() => {});
+  // Share where the browser can share the image; otherwise (desktop Chrome, or a share that fails) copy the image, or
+  // failing that the site's link, and say so. With no share or clipboard at all there's no button: Save image still works.
+  const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  if (canShare || navigator.clipboard) {
+    const go = el("button", "ghost", canShare ? "Share…" : "Copy image"); go.type = "button";
+    go.onclick = () => shareOrCopy(file, blob);
     row.append(go);
   }
   body.replaceChildren(img, el("p", "empty", "Your numbers and badges from this session. No cards and no session ID. Play money only."), row);
   $("share").addEventListener("close", () => URL.revokeObjectURL(url), { once: true });
+}
+async function shareOrCopy(file, blob) {
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "Don't Muck It" }); return; }
+    catch (err) { if (err.name === "AbortError") return; }  // closing the share sheet is not a failure
+  }
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); toast("Copied the image."); return; } catch (e) { /* try the link */ }
+  try { await navigator.clipboard.writeText(location.origin + location.pathname); toast("Copied the link."); }
+  catch (e) { toast("Couldn't share or copy here. Use Save image."); }
 }
 $("close-share").onclick = () => $("share").close();
 // Badges: decided by code from your graded moves and saved sessions (no model). Earned first.

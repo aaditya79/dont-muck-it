@@ -42,7 +42,7 @@ import scout
 import storage
 import tracing
 from poker import bots, spot, strength
-from poker.engine import BOT_NAMES, HUMAN, Table
+from poker.engine import BOT_NAMES, HUMAN, Table, bot_names
 
 ROOT = Path(__file__).parent
 COACH_WAIT_SECONDS = 90
@@ -445,7 +445,8 @@ def _challenge_json(doc: dict) -> dict:
     """What a visitor may know about a challenge. Never the seed: the deals can be worked out from it."""
     ranked = sorted(doc["results"], key=lambda r: (-r["pct_best"], r["bb_lost"], r["finished_at"]))
     return {"challenge_id": doc["id"], "hands": doc["hands"], "mystery": doc["mystery"],
-            "bots": [None if doc["mystery"] else {"style": b, "name": BOT_NAMES[b], "label": bots.STYLES[b].label} for b in doc["bots"]],
+            "bots": [None if doc["mystery"] else {"style": b, "name": name, "label": bots.STYLES[b].label}
+                     for b, name in zip(doc["bots"], bot_names(doc["bots"]))],
             "results": [{"place": i, "nickname": r["nickname"] or f"Player {r['session'][:4]}", "session": r["session"],
                          "pct_best": r["pct_best"], "best": r["best"], "decisions": r["decisions"], "bb_lost": r["bb_lost"]}
                         for i, r in enumerate(ranked, 1)]}
