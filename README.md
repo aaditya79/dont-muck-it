@@ -125,27 +125,28 @@ scripted model and has not been checked against the real one.
 Each run has its own folder under `evals/results/` with every record, a summary and a report. A run's
 name ends with the commit of the code that produced it, and every number below names its run.
 
-**Full system at the deployed commit** (`a4659d9`, Dec 5, 2026), 3 runs per spot, routed as shipped:
+**Full system at the deployed commit** (`aa5bff8`, Dec 6, 2026), 3 runs per spot, routed as shipped:
 clear spots go to gemini-3.5-flash-lite, close spots to gemini-3.5-flash at low reasoning effort (after
 20 s a close spot gets a quick answer from flash-lite). A run passes when the flow guard blocks nothing
 in its first draft.
 
 | Set | Run | pass@1 | pass^3 | Blocked first drafts | Wrong moves | Time: median / p90 / max | Cost |
 |---|---|---|---|---|---|---|---|
-| Gold: 60 spots | `20261205-035846-a4659d9` | 175 of 180 (97%) | 55 of 60 (92%) | 5 | 0 of 180 | 3.6 / 5.5 / 8.2 s | $0.78 |
-| Close: 10 spots | `20261205-040255-a4659d9` | 29 of 30 (97%) | 9 of 10 (90%) | 1 | 0 of 30 | 10.8 / 23.3 / 26.1 s | $0.52 |
+| Gold: 60 spots | `20261206-041435-aa5bff8` | 175 of 180 (97%) | 55 of 60 (92%) | 5 | 0 of 180 | 3.6 / 5.8 / 9.0 s | $0.75 |
+| Close: 10 spots | `20261206-041851-aa5bff8` | 28 of 30 (93%) | 9 of 10 (90%) | 2 | 0 of 30 | 9.5 / 12.0 / 16.1 s | $0.66 |
 
 - **Gold set**: 60 decisions where the best move wins by 1 BB or more and a second sampling seed
   agrees (`evals/gold_spots.json`); all 60 are clear spots. **Close set**: 10 spots where the top
   two moves are close (`evals/close_spots.json`).
-- The 6 blocked first drafts: 4 cited a cell whose number the sentence doesn't state (a rank or
-  row id 3 times, an expected value of 0 BB once), 1 was uninformative ("folding gains
-  0 BB"), and 1 stated 62.6% for a cell that holds 61.1%. After the one retry, 4 passed and 2 were
+- The 7 blocked first drafts: 5 cited a cell whose number the sentence doesn't state (an expected
+  value of 0 BB for a fold 3 times, a rank twice), 1 added a raise size (285.5 BB) that isn't in the
+  cited row, and 1 stated 48.8% for a cell that holds 28.2%. After the one retry, 3 passed and 4 were
   shown with only their verified claims. No answer fell back to the code-written template.
 - Wrong moves: none. No first draft proposed a move other than code's, and the guard forces
   code's move anyway.
-- No provider errors and no rate limits (429) in either run. On the close set, 6 of 30 answers
-  were quick answers from flash-lite.
+- No provider errors, no rate limits (429) and no quick answers in either run.
+- The hint and review prompts are byte-identical to those of the previous run at `a4659d9`
+  (`tests/test_prompt_freeze.py`); the changes since then touch only the film study and Ask.
 
 **What the tools and the guard add** (Dec 2, 2026, earlier commits, gold set, 3 runs per spot;
 not rerun since):
