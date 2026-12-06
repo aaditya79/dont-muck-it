@@ -1,0 +1,184 @@
+{
+ "turn": {
+  "hand": 1,
+  "street": "preflop",
+  "board": [],
+  "pot": 150,
+  "button": 0,
+  "actor": 0,
+  "seats": [
+   {
+    "seat": 0,
+    "name": "You",
+    "is_human": true,
+    "style": null,
+    "stack": 10000,
+    "bet": 0,
+    "folded": false,
+    "position": "BTN",
+    "cards": [
+     "Jc",
+     "9h"
+    ],
+    "rebuys": 0,
+    "label": "Jack high"
+   },
+   {
+    "seat": 1,
+    "name": "Station Sam",
+    "is_human": false,
+    "style": "Calling Station",
+    "stack": 9950,
+    "bet": 50,
+    "folded": false,
+    "position": "SB",
+    "cards": null,
+    "rebuys": 0
+   },
+   {
+    "seat": 2,
+    "name": "Nit Nick",
+    "is_human": false,
+    "style": "Tight",
+    "stack": 9900,
+    "bet": 100,
+    "folded": false,
+    "position": "BB",
+    "cards": null,
+    "rebuys": 0
+   }
+  ],
+  "legal": {
+   "can_fold": true,
+   "to_call": 100,
+   "can_check": false,
+   "can_raise": true,
+   "min_raise_to": 200,
+   "max_raise_to": 10000
+  },
+  "result": null,
+  "big_blind": 100
+ },
+ "over": {
+  "hand": 1,
+  "street": "over",
+  "board": [
+   "4s",
+   "Ac",
+   "5d",
+   "Qc",
+   "4d"
+  ],
+  "pot": 0,
+  "button": 0,
+  "actor": null,
+  "seats": [
+   {
+    "seat": 0,
+    "name": "You",
+    "is_human": true,
+    "style": null,
+    "stack": 10000,
+    "bet": 0,
+    "folded": true,
+    "position": "BTN",
+    "cards": [
+     "Jc",
+     "9h"
+    ],
+    "rebuys": 0,
+    "label": "Pair of 4s on the board"
+   },
+   {
+    "seat": 1,
+    "name": "Station Sam",
+    "is_human": false,
+    "style": "Calling Station",
+    "stack": 0,
+    "bet": 0,
+    "folded": false,
+    "position": "SB",
+    "cards": [
+     "5s",
+     "Qs"
+    ],
+    "rebuys": 0,
+    "made": {
+     "label": "Two pair, Queens and 5s",
+     "five": [
+      "5s",
+      "Qs",
+      "Ac",
+      "5d",
+      "Qc"
+     ]
+    }
+   },
+   {
+    "seat": 2,
+    "name": "Nit Nick",
+    "is_human": false,
+    "style": "Tight",
+    "stack": 20000,
+    "bet": 0,
+    "folded": false,
+    "position": "BB",
+    "cards": [
+     "5c",
+     "As"
+    ],
+    "rebuys": 0,
+    "made": {
+     "label": "Two pair, Aces and 5s",
+     "five": [
+      "5c",
+      "As",
+      "Ac",
+      "5d",
+      "Qc"
+     ]
+    }
+   }
+  ],
+  "legal": null,
+  "result": {
+   "payoffs": {
+    "1": -10000,
+    "2": 10000,
+    "0": 0
+   },
+   "winners": [
+    2
+   ],
+   "showdown": true,
+   "shown": {
+    "1": [
+     "5s",
+     "Qs"
+    ],
+    "2": [
+     "5c",
+     "As"
+    ]
+   },
+   "board": [
+    "4s",
+    "Ac",
+    "5d",
+    "Qc",
+    "4d"
+   ],
+   "made": {
+    "1": "two pair",
+    "2": "two pair"
+   }
+  },
+  "big_blind": 100
+ },
+ "meter": {
+  "win_pct": 38.3,
+  "need_pct": 34.8,
+  "ahead": true,
+  "close": false
+ }
+}

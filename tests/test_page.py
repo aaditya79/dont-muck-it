@@ -117,7 +117,7 @@ def _run_mode(script: str) -> dict:
     code = "\n".join([_function(page, "async function switchMode("), _function(page, "function renderMath(")])
     harness = r"""
 const nodes = {};
-const node = (id) => nodes[id] || (nodes[id] = { id, className: "", title: "", style: {}, kids: [], set: new Set(["hidden"]),
+const node = (id) => nodes[id] || (nodes[id] = { id, className: "", title: "", style: {}, kids: [], set: new Set(["off"]),
   classList: { toggle(c, on) { on ? nodes[id].set.add(c) : nodes[id].set.delete(c); } },
   replaceChildren(...k) { this.kids = k; }, append() {}, setAttribute() {} });
 const $ = (id) => node(id);
@@ -125,10 +125,10 @@ const el = () => ({ style: {}, append() {}, setAttribute() {} });
 const bb = (x) => x + " chips";
 let mode = "hint", sid = "s1", turnBest = { meter: { win_pct: 41.3, need_pct: 30, ahead: true } }, replay = false, actionsDrawn = 0, idle = 0;
 let view = { pot: 350, legal: { to_call: 150 }, seats: [{ stack: 9700 }] };
-let pricePct = null; const setModeButtons = () => {}, setReads = () => {}, toast = (m) => { throw new Error(m); };
+let pricePct = null, busy = false; const setModeButtons = () => {}, setReads = () => {}, toast = (m) => { throw new Error(m); };
 const renderActions = () => { actionsDrawn++; }, coachIdle = () => { idle++; }, myTurn = () => {}, askCoach = () => {};
 const api = async () => ({ best: null, n: 3 });
-const meterShown = () => !nodes.meter.set.has("hidden");
+const meterShown = () => !nodes.meter.set.has("off");
 """ + code + "\n(async () => {\n" + script + "\n})();"
     out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
@@ -166,7 +166,7 @@ const node = (id) => nodes[id] || (nodes[id] = { id, className: "", title: "", s
 const $ = (id) => node(id);
 const el = (tag, cls, text) => ({ tag, text, kids: [], style: {}, append(...k) { this.kids.push(...k); }, setAttribute() {} });
 const bb = (x) => x / 100 + " BB";
-let mode = "review", turnBest = null, replay = null, pricePct = null;
+let mode = "review", turnBest = null, replay = null, pricePct = null, busy = false;
 let view = { pot: 350, legal: { to_call: 150 }, seats: [{ stack: 9700 }] };
 """ + _function(page, "function renderMath(") + r"""
 const rows = () => { renderMath(); return nodes.math.kids.map((d) => d.kids.map((x) => x.text)); };
@@ -292,14 +292,16 @@ def test_r_raises_at_the_size_shown_unless_a_question_is_being_typed():
     start = page.index('document.addEventListener("keydown", (e) => {\n  if (e.metaKey')
     handler = page[start:page.index("\n});\n", start) + 4]
     r = _node(r"""
-let handler, clicked = [], typingNow = false, replay = null;
+let handler, clicked = [], typingNow = false, replay = null, offTurn = false;
 const document = { addEventListener: (k, f) => (handler = f), querySelector: (sel) => (sel === "dialog[open]" ? null
-  : { disabled: false, click: () => clicked.push(sel), matches: () => false }), activeElement: null };
+  : { disabled: false, click: () => clicked.push(sel), matches: () => false, closest: (c) => (c === ".off" && offTurn ? {} : null) }),
+  activeElement: null };
 const $ = () => ({ classList: { contains: () => false } });
 const typing = () => typingNow;
 """ + handler + r"""
 const key = (k) => handler({ key: k, preventDefault() {}, target: {} });
 key("r"); key("R"); typingNow = true; key("r");
+typingNow = false; offTurn = true; key("f"); key("c"); key("r");  // off your turn the controls are held, hidden: nothing
 console.log(JSON.stringify({ clicked }));""")
     assert r == {"clicked": [".act.raise", ".act.raise"]}
 

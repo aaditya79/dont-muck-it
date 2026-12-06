@@ -769,6 +769,23 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
 @media (min-width: 901px) { .table-area { padding-top: 40px; padding-bottom: 52px; } }  /* top: the top seat's cards clear the header */
 
 .scout-read{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--brass);font-size:13px;color:var(--muted, #c9c2b3);font-style:italic;}
+
+/* The dock under the table keeps one size. The table is sized by the height left above it, so the dock must not
+   depend on whose turn it is: off your turn the controls and the meter keep their place, hidden (not removed).
+   (The one-time "BB = big blind" note still takes a row until your first move: floated, it covered your seat.) */
+.meter.off, .actions.off { visibility: hidden; }
+.meter { min-height: 34px; justify-content: center; }
+@media (min-width: 901px) {
+  .meter { height: 34px; }
+  .math { height: 21px; min-height: 0; }
+  .actions { height: 72px; min-height: 0; flex-wrap: nowrap; align-items: center; }  /* one row at every desktop width */
+  .bust-note { flex-basis: auto; margin: 0; max-width: 240px; text-align: left; }
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  .act { min-width: 96px; padding: 0 16px; font-size: 16px; }
+  .act.raise { min-width: 120px; }
+  .raise-box { min-width: 0; flex: 0 1 232px; }
+}
 </style>
 </head>
 <body>
@@ -887,7 +904,7 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
     </div>
     <div class="dock">
       <p class="bbtip hidden" id="bbtip"><span><b>BB</b> = big blind, the table's minimum bet.</span> <button class="ghost" type="button">Got it</button></p>
-      <div class="meter hidden" id="meter"></div>
+      <div class="meter off" id="meter"></div>
       <dl class="math" id="math"></dl>
       <div class="actions" id="actions"></div>
     </div>
@@ -1571,17 +1588,29 @@ function shortOf(rect, from, gap = 18) {
   return { x: c.x + dx * k + (dx / len) * gap, y: c.y + dy * k + (dy / len) * gap };
 }
 
+// The dock under the table keeps one size whatever is going on, so the table (sized by the height it has) never jumps
+// when your turn starts or ends. Off your turn the controls stay where they are, hidden and inert: they can't be
+// clicked, focused or pressed by F / C / R.
+function holdActions(box) {
+  box.classList.add("off"); box.inert = true;
+  if (!box.querySelector(".act")) {  // nothing to keep (a deal on its way): stand-ins with a typical bet, never shown
+    const bb = view.big_blind || 100;
+    box.replaceChildren();
+    turnControls(box, { can_fold: true, can_check: false, to_call: bb, can_raise: true, min_raise_to: 2 * bb, max_raise_to: 100 * bb });
+  }
+}
 function renderActions() {
-  const box = $("actions"); box.replaceChildren();
-  if (replay) return replayBar(box);
-  if (busy) return;
-  const lg = view.legal;
+  const box = $("actions");
+  if (replay) { box.classList.remove("off"); box.inert = false; box.replaceChildren(); return replayBar(box); }
+  const lg = busy ? null : view.legal;
+  if (!lg && (busy || !(view.street === "over" || view.hand === 0))) return holdActions(box);  // a bot is acting, cards are coming
+  box.classList.remove("off"); box.inert = false; box.replaceChildren();
   if (!lg) {
     if (challenge && view.street === "over" && view.hand >= challenge.hands) {  // the 20 hands are played
       const b = el("button", "primary next-hand", "See the standings "); b.append(el("kbd", "", "Enter"));
       b.onclick = () => openChallenge(challenge.id); box.append(b);
       if (!challenge.shown) { challenge.shown = true; setTimeout(() => openChallenge(challenge.id), 900); }
-    } else if (view.street === "over" || view.hand === 0) {
+    } else {
       const b = el("button", "primary next-hand", view.hand ? "Deal next hand " : "Deal "); b.append(el("kbd", "", "Enter"));
       b.onclick = deal; box.append(b);
       // out of chips: the next deal tops every busted seat up to 100 BB, the player's too (a challenge starts each hand at 100 BB)
@@ -1590,15 +1619,19 @@ function renderActions() {
     }
     return;
   }
+  turnControls(box, lg);
+  glowBest();
+}
+function turnControls(box, lg) {
   const button = (cls, label, key) => { const b = el("button", "act " + cls, label); b.append(el("kbd", "", key)); return b; };
   const fold = button("fold", "Fold", "F");
   fold.disabled = !lg.can_fold; fold.onclick = () => act("fold");
   const call = button("call", lg.can_check ? "Check" : `Call ${bb(lg.to_call)}`, "C");
   call.onclick = () => act(lg.can_check ? "check" : "call");
   box.append(fold, call);
-  if (!lg.can_raise) return glowBest();
+  if (!lg.can_raise) return;
   const maxBet = Math.max(...view.seats.map((s) => s.bet));
-  const word = view.street !== "preflop" && maxBet === 0 ? "Bet" : innerWidth <= 900 ? "Raise" : "Raise to";  // nobody has bet yet: it's a bet
+  const word = view.street !== "preflop" && maxBet === 0 ? "Bet" : innerWidth <= 1150 ? "Raise" : "Raise to";  // nobody has bet yet: it's a bet
   const rb = el("div", "raise-box"), presets = el("div", "presets");
   const slider = Object.assign(document.createElement("input"), { type: "range", min: lg.min_raise_to, max: lg.max_raise_to, step: 50, value: lg.min_raise_to });
   slider.setAttribute("aria-label", `${word === "Bet" ? "Bet" : "Raise"} amount. Arrow keys change it, Enter confirms.`);
@@ -1621,7 +1654,6 @@ function renderActions() {
   });
   rb.append(presets, slider);
   box.append(rb, go);
-  glowBest();
 }
 function glowBest() {
   if (!turnBest || mode !== "hint" || !view.legal) return;
@@ -1638,7 +1670,7 @@ document.addEventListener("keydown", (e) => {
     else if (e.key === "Escape") stopReplay();
     return;
   }
-  const press = (sel) => { const b = document.querySelector(sel); if (b && !b.disabled) { e.preventDefault(); b.click(); } };
+  const press = (sel) => { const b = document.querySelector(sel); if (b && !b.disabled && !b.closest(".off")) { e.preventDefault(); b.click(); } };  // off your turn: nothing
   const key = e.key.toLowerCase(), slider = document.querySelector(".raise-box input[type=range]");
   if (key === "f") press(".act.fold");
   else if (key === "c") press(".act.call");
@@ -1648,9 +1680,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 function renderMath() {
-  const lg = view.legal, rows = [], meter = $("meter");
+  const lg = busy ? null : view.legal, rows = [], meter = $("meter");  // busy: the move is made, its price is stale
   const priced = !!(lg && lg.to_call && turnBest && mode === "hint" && turnBest.meter && !replay);
-  meter.classList.toggle("hidden", !priced);
+  meter.classList.toggle("off", !priced);  // its row stays: the table doesn't move when the meter comes and goes
+  if (!priced) meter.replaceChildren();
   if (priced) {
     const { win_pct: win, need_pct: need, ahead, close } = turnBest.meter;  // from the call's own play-out: agrees with its ev
     meter.className = "meter " + (close ? "close" : ahead ? "good" : "bad");
