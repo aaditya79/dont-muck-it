@@ -36,8 +36,12 @@ from poker.engine import STREETS
 from poker.spot import RULES, TABLES, Spot, describe
 
 BLOCKED = {"hole_cards"}
-ALLOWED = set(TABLES) - BLOCKED
-COLUMNS = {f"{t}.{c.split()[0]}" for t in ALLOWED for c in TABLES[t][0].split(", ")}
+# A film study's one summary row, made by coach.film_study for that run only. It isn't one of spot.TABLES, so the
+# hint, review and Ask prompts (which list spot.TABLES) never mention it; only the film prompt describes it.
+STUDY_COLUMNS = "first_hand INT, last_hand INT, hands INT, decisions INT"
+ALLOWED = set(TABLES) - BLOCKED | {"study"}
+COLUMNS = ({f"{t}.{c.split()[0]}" for t in set(TABLES) - BLOCKED for c in TABLES[t][0].split(", ")}
+           | {f"study.{c.split()[0]}" for c in STUDY_COLUMNS.split(", ")})
 MAX_ROWS = 40
 MAX_QUERIES = 6  # per answer; a model that keeps querying is told to answer with what it has
 OVER_LIMIT = "LIMIT REACHED: no more queries this turn. Answer now with the rows you already have."

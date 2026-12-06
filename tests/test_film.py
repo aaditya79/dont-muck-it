@@ -181,3 +181,16 @@ def test_the_move_that_ends_the_stretch_already_says_a_study_is_coming(monkeypat
         play(client, sid, server.FILM_EVERY - 1)
         last = play(client, sid, 1)
         assert last["filming"] == [1, server.FILM_EVERY]
+
+
+def test_a_film_study_can_say_how_much_it_covered(con):
+    """The study table backs "4 decisions in hands 1 to 12": the hand numbers are cells of the same row. Without it the
+    guard blocked that sentence, since 1 and 12 came from the query's WHERE clause, not a cell."""
+    said = {"claims": [{"text": "You made 4 decisions in hands 1 to 12.", "value": 4,
+                        "table": "study", "column": "decisions", "row_id": "q1.r1"}]}
+    result, model = study(con, ["SELECT * FROM study", said])
+    assert result.status == "passed" and [c.text for c in result.claims] == [said["claims"][0]["text"]]
+    assert "study(first_hand INT, last_hand INT, hands INT, decisions INT)" in model.calls[0]["system"]
+    wrong = {"claims": [{**said["claims"][0], "text": "You made 4 decisions in hands 1 to 15."}]}
+    blocked, _ = study(con, ["SELECT * FROM study", wrong, "SELECT * FROM study", wrong])
+    assert blocked.claims == [] and blocked.status == "template"

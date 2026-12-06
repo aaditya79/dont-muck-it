@@ -323,3 +323,34 @@ def test_a_challenge_names_its_bots_as_the_table_does(client):
     sid = client.post("/api/table", json={"bots": ["balanced"], "challenge": c["challenge_id"]}).json()["session_id"]
     seats = client.get(f"/api/table/{sid}").json()["view"]["seats"]
     assert [s["name"] for s in seats[1:]] == ["Station Sam", "Nit Nick", "Station Sam 2"]
+
+
+def test_review_mode_sends_the_coachs_price_of_a_call_before_the_move_and_nothing_more(client, slow_coach):
+    """Review mode shows "need X% to call" before the move: the coach's own pot_odds_pct (what Hint mode's meter shows),
+    never the best move. No price when there's nothing to call, and none in Hint mode (the meter has it)."""
+    sid = client.post("/api/table", json={"bots": ["station", "bluffer"], "mode": "review"}).json()["session_id"]
+    seen = 0
+    for _ in range(40):
+        data = client.post(f"/api/table/{sid}/deal", json={}).json()
+        while data["view"]["legal"]:
+            s = server._sessions[sid]
+            assert data["best"] is None
+            if data["view"]["legal"]["to_call"]:
+                meter = next(a for a in s.solved.actions if a["move"] == "call")["_meter"]
+                assert data["price_pct"] == meter["need_pct"] and data["price_pct"] is not None
+                seen += 1
+            else:
+                assert data["price_pct"] is None
+            data = client.post(f"/api/table/{sid}/act", json={"action": "call" if data["view"]["legal"]["to_call"] else "check"}).json()
+        if seen >= 2:
+            break
+    assert seen >= 2
+    hint, data = sit_down(client, "hint")
+    assert data["price_pct"] is None
+
+
+def test_a_practice_table_has_a_session_seed_so_a_restored_hand_is_dealt_again_the_same(client):
+    sid, data = sit_down(client, "review")
+    table = server._sessions[sid].table
+    again = server.Table.restore(table.snapshot())
+    assert table.session_seed is not None and again.session_seed == table.session_seed

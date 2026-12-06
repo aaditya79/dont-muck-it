@@ -766,7 +766,9 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
   .seat .cards, .seat.hero .cards { margin-bottom: -4px; padding-left: 22px; }
 }
 /* desktop: your plate, its hand label and its move tag hang up to ~45 px below the table; the panel under it starts clear */
-@media (min-width: 901px) { .table-area { padding-bottom: 52px; } }
+@media (min-width: 901px) { .table-area { padding-top: 40px; padding-bottom: 52px; } }  /* top: the top seat's cards clear the header */
+
+.scout-read{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--brass);font-size:13px;color:var(--muted, #c9c2b3);font-style:italic;}
 </style>
 </head>
 <body>
@@ -977,8 +979,10 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 const typing = (t = document.activeElement) => !!t && t.matches && t.matches("input:not([type=range]), textarea, select");
 
 // At a mystery table a second agent, the Scout, guesses each bot's style from its public moves.
+let pricePct = null;  // Review mode: the coach's pot_odds_pct for the call in front of you, sent with each state
 function setReads(data) {
   reads = Object.fromEntries((data.reads || []).map((r) => [r.seat, r]));
+  if ("price_pct" in data) pricePct = data.price_pct;
   setInbox(data.inbox || 0);
   if ("filming" in data) filming(data.filming);
   if (data.n != null) turnN = data.n;
@@ -1661,8 +1665,9 @@ function renderMath() {
   }
   if (lg) {
     rows.push(["To call", lg.to_call ? bb(lg.to_call) : "nothing"]);
-    // No "share of the pot" line here: the price meter above shows the coach's own price (pot_odds_pct, players
-    // still to act counted), and a second number worked out a simpler way disagreed with it.
+    // The price of a call is always the coach's own (pot_odds_pct, players still to act counted): the meter shows it in
+    // Hint mode, this line in Review mode. A simpler to_call / (pot + to_call) figure disagreed with it, so it's gone.
+    if (lg.to_call && !priced && mode === "review" && pricePct != null && !replay) rows.push(["Need", `${pricePct}% to call`]);
     rows.push(["Your stack", bb(view.seats[0].stack)]);
   }
   $("math").replaceChildren(...rows.map(([k, v]) => { const d = el("div"); d.append(el("dt", "", k), el("dd", "", v)); return d; }));
@@ -1961,9 +1966,17 @@ async function ask(question) {
   box.append(el("p", "asked", question), slot);
   slot.append(waitBox("ask"));
   box.scrollTop = 1e9;
-  try { slot.replaceChildren(coachCard(await api(`/api/table/${sid}/ask`, { question }))); }
+  try { slot.replaceChildren(coachCard(await api(`/api/table/${sid}/ask`, { question }))); scoutRead(question, slot); }
   catch (err) { slot.replaceChildren(el("p", "coach-msg quiet", err.message)); }
   btn.disabled = false; $("tab-ask").classList.remove("asking"); box.scrollTop = 1e9;
+}
+// A Scout question's answer gives counts, which the guard checks. The Scout's style guess (the "?" on the plate) is a
+// judgment, not a number the guard can check, so the page adds it under the answer, labeled as one, once it exists.
+function scoutRead(question, slot) {
+  const m = /^Scout (.+?): /.exec(question), seat = m && view.seats.find((s) => s.name === m[1] && s.seat !== 0);
+  const read = seat && reads[seat.seat];
+  if (!read) return;
+  slot.append(el("p", "scout-read", `The Scout's read: ${seat.name} looks most like ${read.style}. That's a judgment from its moves, not a checked claim.`));
 }
 $("ask-form").onsubmit = (e) => { e.preventDefault(); const q = $("ask-input").value; $("ask-input").value = ""; ask(q); };
 // Before the first question the Ask tab shows what can be asked, with a bot that is really at this table.

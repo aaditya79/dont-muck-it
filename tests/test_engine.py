@@ -154,3 +154,26 @@ def test_a_second_bot_of_a_style_is_numbered_in_order():
     assert [s.name for s in Table(["station", "tight", "station", "station"]).seats[1:]] == \
         ["Station Sam", "Nit Nick", "Station Sam 2", "Station Sam 3"]
     assert bot_names(["station", "station"], mystery=True) == ["Seat 2", "Seat 3"]
+
+
+def test_a_restored_table_deals_an_unfinished_hand_again_exactly():
+    """The table is saved between hands. If the server restarts mid-hand, the restored table deals that hand again:
+    with the session's seed it gets the same cards and the bots make the same moves, so a restore can't re-deal it."""
+    from poker.engine import Table
+    first = Table(["station", "bluffer", "tight"])
+    for _ in range(3):  # a few finished hands, then the save
+        first.start_hand()
+        while first.actor is not None:
+            first.act(HUMAN, "fold") if first.actor == HUMAN else first.bot_move()
+    saved = first.snapshot()
+    first.start_hand()
+    events = []
+    while first.actor is not None and first.actor != HUMAN:
+        events.append(first.bot_move())
+    again = Table.restore(saved)
+    again.start_hand()
+    replay = []
+    while again.actor is not None and again.actor != HUMAN:
+        replay.append(again.bot_move())
+    assert again.view()["seats"][HUMAN]["cards"] == first.view()["seats"][HUMAN]["cards"]
+    assert again.hand.hole == first.hand.hole and replay == events

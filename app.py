@@ -460,7 +460,7 @@ def _state(sid: str, s: Session, **extra) -> dict:
             "reads": [{"seat": seat, "style": bots.STYLES[r["style"]].label, "reason": r["reason"]}
                       for seat, r in sorted(s.reads.items())],
             # `n` numbers the player's decisions; the coach's hint and review of a move carry its number
-            "n": len(s.decisions), "best": _best(s),
+            "n": len(s.decisions), "best": _best(s), "price_pct": _price(s),
             "coach_pending": [kind for kind, n in (("hint", len(s.decisions)), ("review", len(s.decisions) - 1))
                               if f"{kind}:{n}" in s.tasks and (kind == "review" or s.table.actor == HUMAN)],
             "inbox": s.inbox, "new_badges": _new_badges(s),
@@ -480,6 +480,14 @@ def _moves(solved: spot.Spot) -> list[dict]:
     return [{"label": spot.describe(a), "move": a["move"], "size": a["size"], "ev_bb": a["ev_bb"],
              "recommended": a["recommended"], "chosen": bool(a["hero_chose"])}
             for a in sorted(solved.actions, key=lambda a: a["rank"])]
+
+
+def _price(s: Session) -> float | None:
+    """Review mode: the coach's price of a call (pot_odds_pct), shown before the move as "need X% to call", so the
+    page and the coach's review quote the same number. Only the price: never the best move. (Hint mode's meter has it.)"""
+    if s.mode != "review" or not s.solved or s.table.actor != HUMAN or not s.solved.info.to_call:
+        return None
+    return s.solved.con.cursor().execute("SELECT pot_odds_pct FROM spot").fetchone()[0]
 
 
 def _best(s: Session) -> dict | None:
@@ -528,7 +536,7 @@ async def new_table(req: NewTable):
             doc = await asyncio.to_thread(_challenge, req.challenge)
             table, req.mode = Table(doc["bots"], mystery=doc["mystery"], deal_seed=doc["seed"]), "review"
         else:
-            table = Table(req.bots, seed=secrets.randbits(32), mystery=req.mystery)
+            table = Table(req.bots, mystery=req.mystery, session_seed=secrets.randbits(32))  # saved with the session
     except ValueError as e:
         raise HTTPException(400, str(e))
     sid, player = secrets.token_urlsafe(16), req.player_id or secrets.token_urlsafe(16)

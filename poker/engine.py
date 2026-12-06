@@ -88,16 +88,23 @@ def position_names(n: int) -> list[str]:
 
 class Table:
     def __init__(self, styles: list[str], seed: int | None = None, mystery: bool = False,
-                 deal_seed: int | None = None):
+                 deal_seed: int | None = None, session_seed: int | None = None):
         """`deal_seed` makes a challenge table: hand n is dealt from a deck that depends only on
         (deal_seed, n), everyone starts each hand with 100 BB, and the bots draw from their own
-        generator. So two players get the same cards in every hand, whatever either of them does."""
+        generator. So two players get the same cards in every hand, whatever either of them does.
+
+        Every other table has a `session_seed`, saved with the session: hand n's deck and the bots' draws depend only
+        on (session_seed, n). So a hand that was in progress when the server restarted is dealt again exactly as it
+        was (same cards, and the same bot moves for the same player moves): a restore can't re-deal a bad hand."""
         if not 1 <= len(styles) <= 5:
             raise ValueError("A table has 1 to 5 bots.")
         for s in styles:
             if s not in bots.STYLES:
                 raise ValueError(f"Unknown bot style: {s}")
         self.rng = random.Random(seed)
+        # A table built with a fixed `seed` (tests, the eval spots) deals exactly as it always has, from that one
+        # generator. Every table the site makes gets a session seed instead.
+        self.session_seed = session_seed if session_seed is not None or seed is not None else random.getrandbits(32)
         self.mystery = mystery
         self.seats = [Seat("You", None)]
         for name, style in zip(bot_names(styles, mystery), styles):
@@ -117,6 +124,7 @@ class Table:
         played = bool(self.hand and self.hand.result)
         return {
             "styles": [s.style for s in self.seats[1:]], "mystery": self.mystery, "deal_seed": self.deal_seed,
+            "session_seed": self.session_seed,
             "stacks": [s.stack for s in self.seats], "rebuys": [s.rebuys for s in self.seats],
             "button": (self.button + 1) % self.n if played else self.button,  # where the next hand's button goes
             "shove_hands": self.shove_hands,
@@ -126,7 +134,10 @@ class Table:
 
     @classmethod
     def restore(cls, doc: dict) -> "Table":
-        table = cls(doc["styles"], mystery=doc["mystery"], deal_seed=doc.get("deal_seed"))
+        table = cls(doc["styles"], mystery=doc["mystery"], deal_seed=doc.get("deal_seed"),
+                    session_seed=doc.get("session_seed"))  # sessions saved before the seed get a new one
+        if "session_seed" in doc and doc["session_seed"] is None:
+            table.session_seed = None  # a fixed-seed table (tests, eval spots) stays one
         for seat, stack, rebuys in zip(table.seats, doc["stacks"], doc["rebuys"]):
             seat.stack, seat.rebuys = stack, rebuys
         table.button, table.shove_hands = doc["button"], list(doc["shove_hands"])
@@ -170,6 +181,9 @@ class Table:
         if self.deal_seed is not None:  # this hand's cards and the bots' draws no longer depend on earlier play
             random.Random(f"{self.deal_seed}:deal:{number}").shuffle(self.deck)
             self.bot_rng = random.Random(f"{self.deal_seed}:bots:{number}")
+        elif self.session_seed is not None:
+            random.Random(f"{self.session_seed}:deal:{number}").shuffle(self.deck)
+            self.bot_rng = random.Random(f"{self.session_seed}:bots:{number}")
         else:
             self.rng.shuffle(self.deck)
         while self.state.can_deal_hole():

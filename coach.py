@@ -341,6 +341,9 @@ stretch of hands, done in the background while they keep playing. They read it l
   (SELECT * FROM history WHERE hand BETWEEN a AND b ORDER BY bb_lost DESC LIMIT 3), totals by street
   or by hero_move (aggregates, each with its own AS name), and the leaks table for habits from earlier
   sessions that showed up again.
+- The table study(first_hand INT, last_hand INT, hands INT, decisions INT) has one row: this stretch.
+  To say how much it covered ("You made 18 decisions in hands 1 to 12"), cite study.decisions; the
+  hand numbers come from first_hand and last_hand in the same row.
 - Give 2 to 4 claims, the costliest thing first. Each claim still states exactly one cell.
   A claim about one decision may name its hand, street and cards from the same row.
 - Describe what happened. Don't promise results and don't scold.
@@ -599,7 +602,7 @@ async def _guarded_in_time(route: Route, make_model, prompt: str, ctx: CoachCont
         return *await asyncio.wait_for(_guarded(route, make_model, prompt, ctx, visitor), SLOW_SECONDS), False
     except TimeoutError:
         tracing.note("slow model: quick answer", warning=True, after_seconds=SLOW_SECONDS)
-        ctx.ledger = Ledger(ctx.spot.con)  # start clean: nothing from the cancelled run can be cited
+        ctx.ledger = Ledger(ctx.ledger.con)  # start clean: nothing from the cancelled run can be cited
         quick = Route(route.kind, route.gap_bb, (FAST_MODEL, FAST_MODEL), None)
         return *await _guarded(quick, make_model, prompt, ctx, visitor, counted=True), True
 
@@ -665,7 +668,8 @@ async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players
             tracing.note("gate: refused", warning=True, refusal=refusal)
             return _traced(trace, _finish(Coaching(None, None, refusal, [], "gated", [],
                                                    info=_info(ctx, ASK_ROUTE, "gated", started))))
-        claims, status, blocked, error = await _guarded(ASK_ROUTE, make_model, f"The player asks: {question.strip()}", ctx, visitor)
+        claims, status, blocked, error, quick = await _guarded_in_time(
+            ASK_ROUTE, make_model, f"The player asks: {question.strip()}", ctx, visitor)
         refused = any(q.refused and q.refused.startswith("blocked source") for q in ctx.ledger.queries)
         if refused or (not claims and flow_guard.asks_for_hidden_cards(question)):
             line = HIDDEN_CARDS
@@ -678,7 +682,7 @@ async def answer_question(con: duckdb.DuckDBPyConnection, question: str, players
         else:
             line = "This session's tables don't have an answer to that."
         return _traced(trace, _finish(Coaching(None, None, line, claims or [], status, ctx.ledger.queries, blocked,
-                                               error, _info(ctx, ASK_ROUTE, status, started))))
+                                               error, _info(ctx, ASK_ROUTE, status, started, quick=quick))))
 
 
 async def film_study(con: duckdb.DuckDBPyConnection, first_hand: int, last_hand: int, players: str = "",
@@ -690,6 +694,9 @@ async def film_study(con: duckdb.DuckDBPyConnection, first_hand: int, last_hand:
     `claims` is empty and nothing should be posted.
     """
     started = time.perf_counter()
+    con.execute(f"CREATE OR REPLACE TABLE study ({flow_guard.STUDY_COLUMNS})")
+    con.execute("INSERT INTO study SELECT ?, ?, ?, count(*) FROM history WHERE hand BETWEEN ? AND ?",
+                [first_hand, last_hand, last_hand - first_hand + 1, first_hand, last_hand])
     ctx = CoachContext(None, "film", Ledger(con), players)
     prompt = f"Write the film study for hands {first_hand} to {last_hand}."
     with tracing.turn("film", session_id, last_hand, FILM_ROUTE.models[0].split("/")[-1], None, prompt) as trace:

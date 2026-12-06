@@ -151,3 +151,29 @@ def test_asking_through_the_server(client, monkeypatch):
     turns = client.get(f"/api/table/{sid}/turns").json()
     assert [t["status"] for t in turns if t["mode"] == "ask"] == ["gated", "passed", "passed"]
     assert client.post(f"/api/table/{sid}/ask", json={"question": "x" * 2001}).status_code == 422
+
+
+class SlowModel(ScriptedModel):
+    """The stronger model on a slow day: every request takes longer than the wait allows."""
+
+    async def get_response(self, *args, **kwargs):
+        await asyncio.sleep(5)
+        return await super().get_response(*args, **kwargs)
+
+
+def test_a_slow_question_is_answered_quickly_by_the_fast_model(con, monkeypatch):
+    monkeypatch.setattr(coach, "SLOW_SECONDS", 0.3)
+    slow, fast = SlowModel([PAIRS_SQL, PAIRS_ANSWER]), ScriptedModel([PAIRS_SQL, PAIRS_ANSWER])
+    models = {coach.MODEL: slow, coach.FAST_MODEL: fast}
+    result = asyncio.run(coach.answer_question(con, "How do I play pocket pairs?", PLAYERS, make_model=models.__getitem__))
+    assert result.status == "passed" and len(result.claims) == 2 and result.info["quick"] is True
+    assert result.info["model"] == coach.FAST_MODEL and slow.calls == [] and len(result.queries) == 1
+    assert result.record()["quick"] is True
+
+
+def test_a_quick_answer_to_a_question_is_still_checked_by_the_guard(con, monkeypatch):
+    monkeypatch.setattr(coach, "SLOW_SECONDS", 0.3)
+    made_up = {"claims": [{**PAIRS_ANSWER["claims"][1], "text": "Those moves lost 9.9 BB in total.", "value": 9.9}]}
+    models = {coach.MODEL: SlowModel([PAIRS_SQL]), coach.FAST_MODEL: ScriptedModel([PAIRS_SQL, made_up, PAIRS_SQL, made_up])}
+    result = asyncio.run(coach.answer_question(con, "How do I play pocket pairs?", PLAYERS, make_model=models.__getitem__))
+    assert result.info["quick"] is True and result.status == "template" and result.claims == []

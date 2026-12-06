@@ -125,7 +125,7 @@ const el = () => ({ style: {}, append() {}, setAttribute() {} });
 const bb = (x) => x + " chips";
 let mode = "hint", sid = "s1", turnBest = { meter: { win_pct: 41.3, need_pct: 30, ahead: true } }, replay = false, actionsDrawn = 0, idle = 0;
 let view = { pot: 350, legal: { to_call: 150 }, seats: [{ stack: 9700 }] };
-const setModeButtons = () => {}, setReads = () => {}, toast = (m) => { throw new Error(m); };
+let pricePct = null; const setModeButtons = () => {}, setReads = () => {}, toast = (m) => { throw new Error(m); };
 const renderActions = () => { actionsDrawn++; }, coachIdle = () => { idle++; }, myTurn = () => {}, askCoach = () => {};
 const api = async () => ({ best: null, n: 3 });
 const meterShown = () => !nodes.meter.set.has("hidden");
@@ -166,15 +166,21 @@ const node = (id) => nodes[id] || (nodes[id] = { id, className: "", title: "", s
 const $ = (id) => node(id);
 const el = (tag, cls, text) => ({ tag, text, kids: [], style: {}, append(...k) { this.kids.push(...k); }, setAttribute() {} });
 const bb = (x) => x / 100 + " BB";
-let mode = "review", turnBest = null, replay = null;
+let mode = "review", turnBest = null, replay = null, pricePct = null;
 let view = { pot: 350, legal: { to_call: 150 }, seats: [{ stack: 9700 }] };
 """ + _function(page, "function renderMath(") + r"""
-renderMath();
-console.log(JSON.stringify(nodes.math.kids.map((d) => d.kids.map((x) => x.text))));"""
+const rows = () => { renderMath(); return nodes.math.kids.map((d) => d.kids.map((x) => x.text)); };
+const out = [rows()];
+pricePct = 23.1; out.push(rows());                         // Review mode, with the coach's price sent
+mode = "hint"; out.push(rows());                           // Hint mode: the meter has it, not this list
+mode = "review"; view.legal.to_call = 0; out.push(rows());  // nothing to call: no price
+console.log(JSON.stringify(out));"""
     out = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
-    rows = json.loads(out.stdout.strip().splitlines()[-1])
-    assert rows == [["To call", "1.5 BB"], ["Your stack", "97 BB"]]
+    plain, review, hint, free = json.loads(out.stdout.strip().splitlines()[-1])
+    assert plain == hint == [["To call", "1.5 BB"], ["Your stack", "97 BB"]]
+    assert review == [["To call", "1.5 BB"], ["Need", "23.1% to call"], ["Your stack", "97 BB"]]
+    assert free == [["To call", "nothing"], ["Your stack", "97 BB"]]
 
 
 def test_arrow_keys_step_the_replay_and_leave_the_side_panel_tabs_alone():
@@ -389,3 +395,18 @@ console.log(JSON.stringify({ names, hidden, leaks: /calling|station|tight|calls|
     assert r["names"] == ["Station Sam", "Nit Nick", "Station Sam 2"]
     assert r["hidden"] == [{"who": f"Seat {n}", "pickerHidden": True, "text": "Style hidden"} for n in (2, 3, 4)]
     assert r["leaks"] is False
+
+
+def test_a_scout_answer_adds_the_scouts_read_labeled_as_a_judgment_once_it_exists():
+    page = PAGE.read_text()
+    out = _node(r"""
+const el = (tag, cls, text) => ({ cls, text });
+let reads = { 2: { seat: 2, style: "Loose", reason: "x" } };
+const view = { seats: [{ seat: 0, name: "You" }, { seat: 1, name: "Seat 1" }, { seat: 2, name: "Seat 2" }] };
+""" + _function(page, "function scoutRead(") + r"""
+const run = (q) => { const kids = []; scoutRead(q, { append: (k) => kids.push(k) }); return kids.map((k) => [k.cls, k.text]); };
+console.log(JSON.stringify({ read: run("Scout Seat 2: how has it played so far?"), none: run("Scout Seat 1: how has it played so far?"),
+  other: run("Which street costs me the most?") }));""")
+    assert out["read"] == [["scout-read", "The Scout's read: Seat 2 looks most like Loose. "
+                                          "That's a judgment from its moves, not a checked claim."]]
+    assert out["none"] == [] and out["other"] == []
