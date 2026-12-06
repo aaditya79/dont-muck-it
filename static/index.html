@@ -772,7 +772,8 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
 
 /* The dock under the table keeps one size. The table is sized by the height left above it, so the dock must not
    depend on whose turn it is: off your turn the controls and the meter keep their place, hidden (not removed).
-   (The one-time "BB = big blind" note still takes a row until your first move: floated, it covered your seat.) */
+   The one-time "BB = big blind" note lives at the top of the Coach tab, so it never moves the table either. */
+#tab-coach .bbtip { margin: 0 0 12px; justify-content: space-between; } #tab-coach .bbtip .ghost { white-space: nowrap; flex: none; }
 .meter.off, .actions.off { visibility: hidden; }
 .meter { min-height: 34px; justify-content: center; }
 @media (min-width: 901px) {
@@ -903,7 +904,6 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
       </div>
     </div>
     <div class="dock">
-      <p class="bbtip hidden" id="bbtip"><span><b>BB</b> = big blind, the table's minimum bet.</span> <button class="ghost" type="button">Got it</button></p>
       <div class="meter off" id="meter"></div>
       <dl class="math" id="math"></dl>
       <div class="actions" id="actions"></div>
@@ -916,7 +916,7 @@ ul.badges { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: v
       <button type="button" role="tab" id="t-ask" data-tab="ask" aria-controls="tab-ask" aria-selected="false">Ask</button>
       <button type="button" role="tab" id="t-log" data-tab="log" aria-controls="tab-log" aria-selected="false">Hand log</button>
     </div>
-    <div class="tabpanel coach" id="tab-coach" role="tabpanel" aria-labelledby="t-coach"><div id="coach" aria-live="polite"></div></div>
+    <div class="tabpanel coach" id="tab-coach" role="tabpanel" aria-labelledby="t-coach"><p class="bbtip hidden" id="bbtip"><span><b>BB</b> = big blind, the table's minimum bet.</span> <button class="ghost" type="button">Got it</button></p><div id="coach" aria-live="polite"></div></div>
     <div class="tabpanel coach hidden" id="tab-ask" role="tabpanel" aria-labelledby="t-ask">
       <div id="answers" aria-live="polite"></div>
       <form id="ask-form">
@@ -1622,14 +1622,30 @@ function renderActions() {
   turnControls(box, lg);
   glowBest();
 }
+// Every action label fits inside its button. If one doesn't (a long amount on a narrow phone), the font steps down to
+// 12 px; below 400 px an amount in BB that still doesn't fit keeps one decimal and drops the unit ("Call 30.1").
+const shortLabel = (text) => text.replace(/(\d+(?:\.\d+)?)\u00a0BB\b/g, (_, n) => String(Math.round(+n * 10) / 10));
+function fitLabel(b) {
+  const label = b.querySelector("span") || b.firstChild;
+  const over = () => {  // the label's own box against the button's inside (a button's scrollWidth doesn't show it)
+    const range = document.createRange(); range.selectNodeContents(label);
+    const cs = getComputedStyle(b), r = b.getBoundingClientRect(), t = range.getBoundingClientRect();
+    return t.width > r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) + 1;
+  };
+  b.style.fontSize = "";
+  if (!label || !over()) return;
+  for (let size = parseFloat(getComputedStyle(b).fontSize); over() && size > 12; ) b.style.fontSize = --size + "px";
+  if (over() && innerWidth < 400 && unit === "BB") label.textContent = u(shortLabel(b.dataset.label || label.textContent));
+}
 function turnControls(box, lg) {
   const button = (cls, label, key) => { const b = el("button", "act " + cls, label); b.append(el("kbd", "", key)); return b; };
   const fold = button("fold", "Fold", "F");
   fold.disabled = !lg.can_fold; fold.onclick = () => act("fold");
   const call = button("call", lg.can_check ? "Check" : `Call ${bb(lg.to_call)}`, "C");
+  call.dataset.label = lg.can_check ? "Check" : `Call ${bb(lg.to_call)}`;  // in BB, for a short form
   call.onclick = () => act(lg.can_check ? "check" : "call");
   box.append(fold, call);
-  if (!lg.can_raise) return;
+  if (!lg.can_raise) return box.querySelectorAll(".act").forEach(fitLabel);
   const maxBet = Math.max(...view.seats.map((s) => s.bet));
   const word = view.street !== "preflop" && maxBet === 0 ? "Bet" : innerWidth <= 1150 ? "Raise" : "Raise to";  // nobody has bet yet: it's a bet
   const rb = el("div", "raise-box"), presets = el("div", "presets");
@@ -1638,9 +1654,11 @@ function turnControls(box, lg) {
   const go = el("button", "act raise"), amount = el("span"), note = el("small");
   go.append(amount, note, el("kbd", "", "R"));
   const sync = () => {
-    amount.textContent = u(`${word} ${bb(+slider.value)}`);
+    go.dataset.label = `${word} ${bb(+slider.value)}`;
+    amount.textContent = u(go.dataset.label);
     note.textContent = +slider.value >= lg.max_raise_to ? "all in" : "";
     slider.setAttribute("aria-valuetext", u(bb(+slider.value)));
+    if (go.isConnected) fitLabel(go);
   };
   slider.oninput = sync; sync();
   go.onclick = () => act("raise", +slider.value);
@@ -1654,6 +1672,7 @@ function turnControls(box, lg) {
   });
   rb.append(presets, slider);
   box.append(rb, go);
+  box.querySelectorAll(".act").forEach(fitLabel);
 }
 function glowBest() {
   if (!turnBest || mode !== "hint" || !view.legal) return;

@@ -412,3 +412,10 @@ console.log(JSON.stringify({ read: run("Scout Seat 2: how has it played so far?"
     assert out["read"] == [["scout-read", "The Scout's read: Seat 2 looks most like Loose. "
                                           "That's a judgment from its moves, not a checked claim."]]
     assert out["none"] == [] and out["other"] == []
+
+
+def test_a_short_action_label_keeps_one_decimal_and_drops_the_unit():
+    page = PAGE.read_text()
+    out = _node(_line(page, "const shortLabel = ") + r"""
+console.log(JSON.stringify([shortLabel("Call 30.12\u00a0BB"), shortLabel("Raise 60.24\u00a0BB"), shortLabel("Raise 100\u00a0BB"), shortLabel("Check")]));""")
+    assert out == ["Call 30.1", "Raise 60.2", "Raise 100", "Check"]

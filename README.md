@@ -206,7 +206,7 @@ The models need Google Cloud credentials with Vertex AI access (`gcloud auth app
   in is recommended only when it leads by 3 BB or more.
 - A call with a weak hand that will be hard to play later can still be rated a good move.
 - The bots are simple rules with deliberate leaks. That is what the coach teaches you to spot.
-- Close decisions take about 9 s to explain at the median (eval run `20261202-183632-7036acf`); on the
+- Close decisions take 9.5 s to explain at the median (eval run `20261206-041851-aa5bff8`); on the
   live site one took 31 s. At most 3 coach runs use a model at once, so with many tables open an
   explanation waits its turn; the move in front of a player goes first, and the Coach tab stops
   waiting after 45 s. The best move itself is always shown at once.
