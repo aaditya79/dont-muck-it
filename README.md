@@ -100,22 +100,24 @@ Also in the app:
 
 ## Concepts and where they are
 
-| Concept | Where | Checked how |
-|---|---|---|
-| Tool use / Text2SQL | `coach.py` (`run_sql`), tables in `poker/spot.py` (`TABLES`) | live |
-| Structured output | `coach.py` (`Advice`, `Answer`), `flow_guard.py` (`Claim`) | live |
-| Output guardrail with retry and fallback | `coach.py` (`flow_guardrail`, `_guarded`), `flow_guard.py` | live |
-| Input guardrail before any model call | `flow_guard.py` (`gate`) | tests only |
-| Data-flow control (blocked source, sourced numbers, right column and row) | `flow_guard.py` (`check_sql`, `check_claim`, `check_row`) | live |
-| Dynamic instructions | `coach.py` (`instructions`, `ask_instructions`) | live |
-| Model routing and reasoning effort | `coach.py` (`pick_route`): flash-lite for clear spots, flash at low effort for close ones | live |
-| Slow-model fallback | `coach.py` (`_guarded_in_time`): a close spot on flash that passes 20 s is cancelled and answered by flash-lite, still guarded, shown as a quick answer | live (fired on Dec 3 when flash took 56 to 198 s) |
-| Rate-limit handling | `coach.py` (`_run_agent`): 3 calls at a time, backoff, fallback model | live (one 429 backed off in an eval run) |
-| Second agent, run in parallel | `scout.py` (`scout_table`, one Scout run per bot at mystery tables), `app.py` (`_maybe_scout`) | live |
-| Memory across sessions | `leaks.py`, `storage.py`, `coach.py` (`remembered`, `memory_note`) | tests only |
-| Background agent | `coach.py` (`film_study`), `app.py` (`_maybe_film`): film study inbox | tests only |
-| Tracing | `tracing.py`: Langfuse, one trace per coach turn | live |
-| Evals | `evals/gold.py`, `evals/run.py`, `evals/scout_eval.py`, `evals/results/` | live |
+Each row leads with the concept's name on the course's concept menu, then what we built.
+
+| Concept (course menu name) | What we built | Where | Checked how |
+|---|---|---|---|
+| Text2SQL | The coach writes its own DuckDB queries through the `run_sql` tool and answers only from the rows they return | `coach.py` (`run_sql`), tables in `poker/spot.py` (`TABLES`) | live |
+| Permissions on your data access | `hole_cards` (the bots' real cards) is a blocked source: every query is parsed before it runs and must be one SELECT on the allowed tables | `flow_guard.py` (`check_sql`, `BLOCKED`) | live |
+| Structured output | Answers are typed claims, each a sentence plus the cell it cites (value, table, column, row) | `coach.py` (`Advice`, `Answer`), `flow_guard.py` (`Claim`) | live |
+| Guardrails (output) | The flow guard checks each claim against its exact cell, column and row, the move against the best move code computed, and blocks overclaiming; a blocked answer is retried, then trimmed or replaced by a template written by code | `flow_guard.py` (`check_claim`, `check_row`), `coach.py` (`flow_guardrail`, `_guarded`) | live |
+| Guardrails (input) | `gate` turns away empty, overlong, off-topic and rule-changing questions in code, before any model call | `flow_guard.py` (`gate`), called from `coach.py` (`answer_question`) | tests only |
+| Dynamic instructions | The prompt is built per turn from the spot: street, bet or raise wording, a held-back all in, unknown opponent styles, a remembered habit | `coach.py` (`instructions`, `ask_instructions`) | live |
+| Router pattern; Dynamic reasoning effort | `pick_route`: flash-lite for clear spots, flash at low reasoning effort for close ones (gap under 1 BB) | `coach.py` (`pick_route`, `CLOSE_EFFORT`) | live |
+| Slow-model fallback (not on the menu) | A close spot on flash that passes 20 s is cancelled and answered by flash-lite, still guarded, shown as a quick answer | `coach.py` (`_guarded_in_time`) | live (fired on Dec 3 when flash took 56 to 198 s) |
+| Rate-limit handling (not on the menu) | 3 model calls at a time, backoff, fallback model | `coach.py` (`_run_agent`) | live (one 429 backed off in an eval run) |
+| Parallel fan-out | At mystery tables, one Scout run per bot, all at once (`asyncio.gather`) | `scout.py` (`scout_table`), `app.py` (`_maybe_scout`) | live |
+| Inbox + background agents | Film study: every 12 hands a background task reviews the stretch and posts verified notes to the player's inbox | `coach.py` (`film_study`), `app.py` (`_maybe_film`, `_inbox`) | tests only |
+| Memory across sessions | Leaks from a player's earlier sessions are merged into a `leaks` table; code writes a one-line note and the coach adds a cited claim when a spot fits a past habit | `leaks.py`, `storage.py`, `coach.py` (`remembered`, `memory_note`) | tests only |
+| Tracing (Langfuse); menu name: "Tracing w/ OpenTelemetry or another standard hooked into an observability tool like Langfuse" | OpenTelemetry spans exported to Langfuse: one trace per coach turn, with the model and `run_sql` calls, each SQL check and each guard verdict | `tracing.py` | live |
+| An offline eval suite; pass@1, pass@k, pass^k | Gold set (60 clear spots) and close set (10 spots), 3 runs per spot; we report pass@1 and pass^3 (not pass@k) | `evals/gold.py`, `evals/run.py`, `evals/scout_eval.py`, `evals/results/` | live |
 
 "live" means it has run against the real model. "tests only" means it is covered by tests with a
 scripted model and has not been checked against the real one.
