@@ -9,6 +9,8 @@ and a flow guard in code checks everything it says before you see it.
 
 **Deployed app:** https://dont-muck-it-929001279438.us-east1.run.app
 
+**Presentation video:** https://youtu.be/OCzeUxqMPRg
+
 IEOR E4570 (Agentic AI) capstone, Fall 2026. Aaditya Pai.
 
 A hint on the live site: code's best move and the bars appear at once, the coach's checked explanation follows (the wait is shown sped up 4×), then the move is played.
@@ -50,9 +52,11 @@ Each takes two or three minutes. Amounts are in big blinds (BB); the ⋯ menu ca
    4. When a hand has finished, open the **Hand log** tab and press **Replay** on it to step through
       the hand with the coach's review at each of your moves.
    5. Press the chart icon for **Stats**: your results, mistakes by street and your most common leaks.
-   6. Open ⋯, press **Copy session ID**, reload the page, paste the ID under **Sit down** and press
-      **Continue**. The table and the hand log come back. The coach's past explanations are in the
-      **Hand log**: open a hand and press **Why** under any of your moves.
+   6. Restore the session by its ID (a session is saved when a hand ends, so finish at least one
+      hand first). Open ⋯ and press **Copy session ID**. Then open ⋯, press **New table** and
+      **Sit down** at a fresh table. Now open ⋯ again, paste the ID into **Session ID** under
+      **Open another session**, and press **Open**. The first table and its hand log come back.
+      The coach's past explanations are in the **Hand log**: press **Why** under any of your moves.
 3. **Ask the coach, including for something it must not see.**
    1. At any table, open the **Ask** tab and tap the card **What cards does (a bot's name) have?**
       The coach tries to read the hidden cards, the flow guard refuses the query (shown in red),
@@ -85,18 +89,75 @@ Each takes two or three minutes. Amounts are in big blinds (BB); the ⋯ menu ca
   A blocked answer gets one retry with the reasons. After that only the verified claims are shown,
   or a template written by code.
 
-Also in the app:
+## Everything in the app
 
-- **Mystery tables** ("Hide their styles"): the bots get seat numbers, and every 8 hands a Scout
-  agent reads each bot's public moves and names a style, which the solver then uses.
+**At the table**
+- **Setup**: 1 to 5 bots (Nit Nick, Loose Lucy, Bluffing Bo, Station Sam, Steady Eddie), a style for
+  each seat (Tight, Loose, Bluffer, Calling Station, Balanced), a live preview of the table, and
+  Hint or Review. If this browser has a table from before, a **Continue your table** card offers it.
+- **Actions**: Fold, Check / Call, Bet / Raise to, with **½ pot**, **⅔ pot**, **Pot**, **All in**
+  presets and a slider. Keys: **F**, **C**, **R**, and Enter to raise from the slider or deal the next hand.
+- **The best move** comes from code at once: in Hint mode a **Best move** pill ("tap to load it" sets
+  the action bar, it doesn't play the move), a bar for each legal move's expected gain, and a glow on
+  that move's button. In Review mode your move is graded the same way after you act.
+- **Price meter**: "Your share if you call" against the share you need, with "Close: players still
+  to act" when it's near. **To call**, **Your stack**, and in Review mode **Need N% to call**.
+- **All in is recommended only when it leads by 3 BB or more** (`docs/all_in_margin.md`).
+- **Showdowns**: the five cards that play stay lit, the rest dim, and each hand is named. A result
+  banner says who won; chips slide to the winner and all-in runouts are dealt street by street.
+- **Table life**: bot avatars with moods, a "This street so far" strip, table talk from a fixed line
+  bank (no model), and card and chip sounds. Running out of chips tops you up to 100 BB next hand.
+- **First-hand walkthrough**: three tips ("Tip N of 3") and a note on what BB means at the top of
+  the Coach tab. ⋯ → **Show tips again** brings them back.
+
+**The coach**
+- **How the coach checked this**: each claim's source tag (`table.column`), the SQL the coach ran,
+  what the flow guard blocked, the model, reasoning effort and seconds, and a status line ("Every
+  claim checked by the flow guard", blocked once and retried, claims removed, or written by code).
+- **Routing labels**: "This one's close, so the coach thinks harder" on a close spot, and "Quick
+  answer: the usual model was slow, so a faster one wrote this. Every number is still checked."
+- **Memory across sessions**: "A habit to watch here" (Hint) or "You've done this before" (Review)
+  when a spot fits a costly habit from your earlier sessions in this browser; the coach adds a
+  claim citing `leaks.bb_lost`.
+- **Ask tab**: suggested question cards (pocket pairs, the costliest street, a bot's hidden cards,
+  and at mystery tables "Scout (seat): how has it played so far?"). A question about hidden cards
+  is refused by the flow guard; off-topic or rule-changing questions ("Write me a poem") are
+  refused in code before any model call.
 - **Film study inbox**: every 12 hands a background coach run reviews the stretch and posts
-  verified notes to the inbox icon.
-- **Badges, progress and a share card** (code, no model). Nine badges are earned from graded moves
-  and saved sessions (`badges.py`). Stats → **All sessions** compares this browser's sessions:
-  best-move rate, BB lost per decision, and whether your costliest habits are showing up less.
-  **Make a share card** draws a PNG of the session's numbers in the page, with no cards and no session ID.
-- **Hand replay**, a first-hand walkthrough, table talk from a fixed line bank (no model), and a
-  BB / play-money $ display switch. Stored numbers stay in BB.
+  verified notes; the inbox icon shows a count and a "writing" state.
+- **Mystery tables** ("Hide their styles"): bots get seat numbers and random styles. Every 8 hands
+  a Scout agent reads each bot's public moves and guesses tight, loose, bluffer, calling station or
+  balanced; the guess shows as "?" on the seat and the solver uses it.
+- **Daily caps**: past a visitor's or the site's daily limit of coach turns, the best move and its
+  numbers still come from code and a line says the limit was reached (`caps.py`).
+
+**After the hand**
+- **Hand log**: each hand with your cards, net result and a grade on each of your moves ("best
+  move" or "N BB worse"). **Why** under a move holds the coach's hint and review for it. **▶ Replay**
+  steps through the hand (◀ / Play / ▶, arrow keys, Esc to leave).
+- **Stats** (chart icon). **This session**: hands, result, best-move rate, BB lost to mistakes, a
+  chip chart hand by hand, "Where mistakes cost you" by street, your leaks this session and from
+  earlier sessions. The Coach tab shows your top leak between turns. **All sessions** (needs two):
+  best-move rate and loss per decision session by session, and "Your costliest habits: still there?".
+- **Nine badges** (`badges.py`): First hand, Clean ten, Sharp session, Leak plugged, Up 20, Full
+  table, Mystery solved, Hundred hands, Regular. A banner shows when you earn one.
+- **Make a share card**: a PNG of the session's numbers and badges drawn in the page, with no cards
+  and no session ID; save, share or copy it.
+
+**The ⋯ menu**
+- This session's ID and **Copy session ID**; **Open another session** (paste a **Session ID**, **Open**).
+- **Show amounts in play-money $** / **in BB** (display only, 1 BB = $2; stored numbers stay in BB),
+  **Your avatar**, **Sound effects**, **Table talk**, **Show tips again**.
+- **Challenge a friend**: a link to 20 hands with these bots and the same cards for everyone, played
+  in Review mode, with standings (best move found, BB lost to mistakes). No accounts.
+- **New table**, and **About** (play money only, 18+).
+
+**Behind the scenes**
+- **Tracing**: every coach turn is one Langfuse trace (`tracing.py`) with its model calls, SQL
+  checks and guard verdicts. No trace holds a bot's hole cards.
+- `GET /api/table/{sid}/turns` lists each coach run's model, time and what the guard blocked
+  (for auditing; no button uses it).
+- Phones get an upright table; reduced-motion settings turn off the deal, chip and glow animations.
 
 ## Concepts and where they are
 
@@ -108,19 +169,20 @@ Each row leads with the concept's name on the course's concept menu, then what w
 | Permissions on your data access | `hole_cards` (the bots' real cards) is a blocked source: every query is parsed before it runs and must be one SELECT on the allowed tables | `flow_guard.py` (`check_sql`, `BLOCKED`) | live |
 | Structured output | Answers are typed claims, each a sentence plus the cell it cites (value, table, column, row) | `coach.py` (`Advice`, `Answer`), `flow_guard.py` (`Claim`) | live |
 | Guardrails (output) | The flow guard checks each claim against its exact cell, column and row, the move against the best move code computed, and blocks overclaiming; a blocked answer is retried, then trimmed or replaced by a template written by code | `flow_guard.py` (`check_claim`, `check_row`), `coach.py` (`flow_guardrail`, `_guarded`) | live |
-| Guardrails (input) | `gate` turns away empty, overlong, off-topic and rule-changing questions in code, before any model call | `flow_guard.py` (`gate`), called from `coach.py` (`answer_question`) | tests only |
+| Guardrails (input) | `gate` turns away empty, overlong, off-topic and rule-changing questions in code, before any model call | `flow_guard.py` (`gate`), called from `coach.py` (`answer_question`) | live (seen on the deployed site, Dec 9, 2026, in the presentation video) |
 | Dynamic instructions | The prompt is built per turn from the spot: street, bet or raise wording, a held-back all in, unknown opponent styles, a remembered habit | `coach.py` (`instructions`, `ask_instructions`) | live |
 | Router pattern; Dynamic reasoning effort | `pick_route`: flash-lite for clear spots, flash at low reasoning effort for close ones (gap under 1 BB) | `coach.py` (`pick_route`, `CLOSE_EFFORT`) | live |
 | Slow-model fallback (not on the menu) | A close spot on flash that passes 20 s is cancelled and answered by flash-lite, still guarded, shown as a quick answer | `coach.py` (`_guarded_in_time`) | live (fired on Dec 3 when flash took 56 to 198 s) |
 | Rate-limit handling (not on the menu) | 3 model calls at a time, backoff, fallback model | `coach.py` (`_run_agent`) | live (one 429 backed off in an eval run) |
 | Parallel fan-out | At mystery tables, one Scout run per bot, all at once (`asyncio.gather`) | `scout.py` (`scout_table`), `app.py` (`_maybe_scout`) | live |
-| Inbox + background agents | Film study: every 12 hands a background task reviews the stretch and posts verified notes to the player's inbox | `coach.py` (`film_study`), `app.py` (`_maybe_film`, `_inbox`) | tests only |
-| Memory across sessions | Leaks from a player's earlier sessions are merged into a `leaks` table; code writes a one-line note and the coach adds a cited claim when a spot fits a past habit | `leaks.py`, `storage.py`, `coach.py` (`remembered`, `memory_note`) | tests only |
+| Inbox + background agents | Film study: every 12 hands a background task reviews the stretch and posts verified notes to the player's inbox | `coach.py` (`film_study`), `app.py` (`_maybe_film`, `_inbox`) | live (seen on the deployed site, Dec 9, 2026, in the presentation video) |
+| Memory across sessions | Leaks from a player's earlier sessions are merged into a `leaks` table; code writes a one-line note and the coach adds a cited claim when a spot fits a past habit | `leaks.py`, `storage.py`, `coach.py` (`remembered`, `memory_note`) | live (seen on the deployed site, Dec 9, 2026, in the presentation video) |
 | Tracing (Langfuse); menu name: "Tracing w/ OpenTelemetry or another standard hooked into an observability tool like Langfuse" | OpenTelemetry spans exported to Langfuse: one trace per coach turn, with the model and `run_sql` calls, each SQL check and each guard verdict | `tracing.py` | live |
 | An offline eval suite; pass@1, pass@k, pass^k | Gold set (60 clear spots) and close set (10 spots), 3 runs per spot; we report pass@1 and pass^3 (not pass@k) | `evals/gold.py`, `evals/run.py`, `evals/scout_eval.py`, `evals/results/` | live |
 
-"live" means it has run against the real model. "tests only" means it is covered by tests with a
-scripted model and has not been checked against the real one.
+"live" means it has run against the real model. The three rows marked "seen on the deployed site" were shown working in the presentation video
+(the "Write me a poem" refusal, a film study note in the inbox, and the "A habit to watch here" box
+citing `leaks.bb_lost`); there are no eval numbers for them.
 
 ## Evals
 
@@ -218,5 +280,7 @@ The models need Google Cloud credentials with Vertex AI access (`gcloud auth app
   rules were frozen on Dec 2.
 - A session is saved when a hand ends, so a table can be restored only after its first finished hand.
   Sessions saved before December 2, 2026 come back without their hand log.
+- The page remembers one current table per browser, not per tab. With two tabs open, a reload can
+  offer the other tab's table in the Continue card.
 - One server instance keeps live tables in memory; the daily caps on coach turns reset when it restarts.
 - Play money only.
